@@ -22,7 +22,7 @@ Last updated: 2026-12-14
 - Code: `DeterministicRandom`, `TickCooldown`/`Ticks`, `Services`, `MatchRules`, `MatchSettings` asset, `TeamAllocator`, `MatchPhaseMachine`, `WinEvaluator`, `MapEventSchedule`, `RoomCode`, `INetworkService`, `OfflineNetworkService`, `BootstrapStatus`.
 - Bootstrap test scene (night-market greybox, status overlay with fps).
 - `Tools/unity.sh` (setup / test / playtest / apk / mac).
-- Git repo on GitHub: private `tgopinath/shift`, branch `main`. `.gitignore` excludes secrets; `.gitattributes` has LFS patterns (no LFS files committed yet).
+- Git repo on GitHub: public `tgopinath/shift`, branch `main`. `.gitignore` excludes secrets; `.gitattributes` has LFS patterns (no LFS files committed yet). Git LFS 3.8.1 installed in ~/.local/bin. Commits use the GitHub no-reply email.
 
 ### 1.2 Photon Fusion 2.1 ⛔ blocked
 Needs: the Fusion 2.1 SDK `.unitypackage` (Photon login) and a Fusion 2 App ID. Then: import, compile on 6000.6, two-instance connection test. Fallback if it fails on 6.6: Unity 6000.3 LTS.
@@ -35,6 +35,5 @@ README, ARCHITECTURE, DEVELOPMENT_STATUS, TESTING, PLAN.
 - **D3 hider objectives**: lantern-shrine proposal awaiting your answer.
 
 ## Known gaps / environment
-- **Git LFS not installed** (no Homebrew on this Mac). Needed before any art or audio is committed.
 - No Android device connected yet; the APK is built but hasn't been run on a phone.
 - Mac standalone build (`Tools/unity.sh mac`) is written but hasn't been run.
