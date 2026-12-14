@@ -11,12 +11,12 @@ if [ "${1:-}" != "--no-build" ]; then "$ROOT/Tools/unity.sh" mac || { echo "mac 
 [ -x "$APP" ] || { echo "No Mac build at $APP"; exit 2; }
 CODE="T$(LC_ALL=C tr -dc 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' </dev/urandom | head -c 5)"
 echo "Room code: $CODE"
-"$APP" -batchmode -nographics -shiftAutoHost "$CODE" -shiftResult "$OUT/host.json" -logFile "$OUT/host.log" &
+"$APP" -batchmode -nographics -shiftAutoHost "$CODE" -shiftFastMatch -shiftResult "$OUT/host.json" -logFile "$OUT/host.log" &
 HOST=$!
 sleep 4
 "$APP" -batchmode -nographics -shiftAutoJoin "$CODE" -shiftResult "$OUT/client.json" -logFile "$OUT/client.log" &
 CLIENT=$!
-for i in $(seq 1 240); do
+for i in $(seq 1 360); do
   if ! kill -0 $HOST 2>/dev/null && ! kill -0 $CLIENT 2>/dev/null; then break; fi
   sleep 1
 done

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.RegularExpressions;
 using Fusion;
+using Shift.Abilities;
 using Shift.Core;
 using Shift.Match;
 using Shift.Networking.Fusion;
@@ -20,6 +21,9 @@ namespace Shift.Editor
         private const string NetPrefabDir = Root + "/Prefabs/Network";
         private const string NetPlayerPath = NetPrefabDir + "/NetworkPlayer.prefab";
         private const string SessionPath = NetPrefabDir + "/SessionState.prefab";
+        private const string SmokePath = NetPrefabDir + "/SmokeCloud.prefab";
+        private const string AbilityDir = Root + "/ScriptableObjects/Abilities";
+        private const string FxMaterialPath = Root + "/Art/Materials/M_AbilityFx.mat";
         private const string ContentPath = Root + "/Resources/" + NetworkContent.ResourcePath + ".asset";
         private const string FusionConfigPath = "Assets/Photon/Fusion/Resources/NetworkProjectConfig.fusion";
 
@@ -34,6 +38,9 @@ namespace Shift.Editor
 
             var netPlayer = BuildNetworkPlayer();
             var session = BuildSessionPrefab();
+            var smoke = BuildSmokePrefab();
+            var abilities = BuildAbilities();
+            var fx = BuildFxMaterial();
 
             var content = AssetDatabase.LoadAssetAtPath<NetworkContent>(ContentPath);
             if (content == null)
@@ -48,6 +55,9 @@ namespace Shift.Editor
             content.maxPlayers = 16;
             content.minPlayersToStart = 2;
             content.matchSettings = AssetDatabase.LoadAssetAtPath<MatchSettings>(ShiftProjectSetup.MatchSettingsPath);
+            content.smokePrefab = smoke;
+            content.abilities = abilities;
+            content.fxMaterial = fx;
             EditorUtility.SetDirty(content);
             AssetDatabase.SaveAssets();
             Debug.Log("[SHIFT] Network content built.");
@@ -79,6 +89,62 @@ namespace Shift.Editor
             var prefab = PrefabUtility.SaveAsPrefabAsset(go, NetPlayerPath);
             Object.DestroyImmediate(go);
             return prefab;
+        }
+
+        private static GameObject BuildSmokePrefab()
+        {
+            var go = new GameObject("SmokeCloud");
+            go.AddComponent<NetworkObject>();
+            go.AddComponent<SmokeCloud>();
+            var prefab = PrefabUtility.SaveAsPrefabAsset(go, SmokePath);
+            Object.DestroyImmediate(go);
+            return prefab;
+        }
+
+        private static AbilityDefinition Ability(string file, AbilityKind kind, string name, Team team, float cooldown, float duration, float radius, float fuzz)
+        {
+            Directory.CreateDirectory(AbilityDir);
+            string path = $"{AbilityDir}/{file}.asset";
+            var a = AssetDatabase.LoadAssetAtPath<AbilityDefinition>(path);
+            if (a == null) { a = ScriptableObject.CreateInstance<AbilityDefinition>(); AssetDatabase.CreateAsset(a, path); }
+            a.kind = kind; a.displayName = name; a.team = team;
+            a.cooldownSeconds = cooldown; a.durationSeconds = duration; a.radius = radius; a.fuzz = fuzz;
+            EditorUtility.SetDirty(a);
+            return a;
+        }
+
+        private static AbilitySet BuildAbilities()
+        {
+            var echo = Ability("EchoScanner", AbilityKind.EchoScanner, "Echo Scanner", Team.Seeker, 15f, 3f, 10f, 1.5f);
+            var smoke = Ability("SmokeBomb", AbilityKind.SmokeBomb, "Smoke Bomb", Team.Hider, 25f, 6f, 2.6f, 0f);
+            string path = $"{AbilityDir}/AbilitySet.asset";
+            var set = AssetDatabase.LoadAssetAtPath<AbilitySet>(path);
+            if (set == null) { set = ScriptableObject.CreateInstance<AbilitySet>(); AssetDatabase.CreateAsset(set, path); }
+            set.seekerAbility = echo;
+            set.hiderAbility = smoke;
+            EditorUtility.SetDirty(set);
+            return set;
+        }
+
+        private static Material BuildFxMaterial()
+        {
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(FxMaterialPath);
+            if (mat == null)
+            {
+                mat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+                AssetDatabase.CreateAsset(mat, FxMaterialPath);
+            }
+            mat.SetColor("_BaseColor", Color.white);
+            mat.SetFloat("_Surface", 1f);
+            mat.SetFloat("_Blend", 0f);
+            mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            mat.SetOverrideTag("RenderType", "Transparent");
+            mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            mat.SetInt("_ZWrite", 0);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            EditorUtility.SetDirty(mat);
+            return mat;
         }
 
         private static GameObject BuildSessionPrefab()

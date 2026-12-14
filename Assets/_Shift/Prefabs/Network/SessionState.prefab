@@ -65,3 +65,16 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: aa05262460835436f98aa134cbe45a62, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Shift.Networking.Fusion::Shift.Networking.Fusion.SessionState
+  _Phase: 0
+  _TeamSeed: 0
+  _RoomCode:
+    _length: 0
+    _data:
+      Data: 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000u
+  _Match: 0
+  _PhaseStartTick: 0
+  _PhaseEndTick: 0
+  _HuntingStartTick: 0
+  _Outcome: 0
+  _Reason: 0
+  _HidersAtStart: 0

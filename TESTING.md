@@ -1,14 +1,14 @@
 # Testing
 
-Last run: 2026-12-14 (Phase 3), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
+Last run: 2026-12-14 (Phase 4), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
 
 ## Automated
 
 | Suite | Result | Command |
 |---|---|---|
-| Edit mode | **60 / 60 passed** | `Tools/unity.sh test` |
+| Edit mode | **66 / 66 passed** | `Tools/unity.sh test` |
 | Play mode | **17 / 17 passed** (includes the live Photon check) | `Tools/unity.sh playtest` |
-| Two-instance network test | **PASS** | `Tools/net-test.sh` (builds a Mac player, runs host + client) |
+| Two-instance network test (lobby + 2 full matches) | **PASS, 29/29 checks** | `Tools/net-test.sh` (builds a Mac player, runs host + client) |
 
 Edit-mode coverage:
 - **Team allocation**: seeker counts for 0–30 players incl. the brief's 10/16/20/30 examples; always one hider; least-recent seekers picked first; deterministic per seed; rotates across seeds.
@@ -32,7 +32,26 @@ Phase 3 edit-mode: lobby start rule (minimum players, everyone ready), name sani
 
 Live Photon (`FusionConnectionTests`, category `Network`): Host mode creates a Photon Cloud session (region `in`, WebSocketSecure fallback on this network).
 
-### Two-instance network test (`Tools/net-test.sh`)
+Phase 4 edit-mode: suspicion memory and cues, Echo Scan selection (only suspicious, active, in-range hiders; fuzz within radius; deterministic), smoke line-of-sight and capture reach, camera-ray reconstruction, clock and outcome text.
+
+### Two-instance match test (Phase 4)
+Host = forced seeker, fast-match rules. All checks passed on 2026-12-14:
+
+| Host checks | Client checks |
+|---|---|
+| hosted, clientArrived, lobbySync (5.08 m, barrel) | joined, spawned, lobbyMoveAndDisguise |
+| canStart, match1Hiding (seeker/hider roles) | match1HiderRole, hiderDisguisedInMatch |
+| **seekerFrozenWhileHiding**, huntingStarted, **seekerCannotDisguise** | |
+| **echoScanRevealsMovingHider** (1 ping) | (hider shuffled in disguise) |
+| **caughtHider**, **match1SeekersWin** (AllHidersCaptured), seekerCaptureCount = 1 | sawSelfCaught, sawSeekersWin |
+| backToLobby1 (revived, teams cleared) | revivedInLobby |
+| **hiderSmokeBombSpawned** | (smoke at match 2 start) |
+| **escapePhase** (gate open), **hiderEscaped**, **match2HidersWin** (HiderEscaped) | escaped (z 24.0), sawHidersWin |
+| backToLobby2, leaveHandled | |
+
+An earlier run found a real bug: `AbilitySet` sat in a file named for another class, so Unity couldn't load it in builds and the scanner did nothing. Fixed by moving it into `AbilitySet.cs`.
+
+### Two-instance network test (Phase 3, `Tools/net-test.sh`)
 Two copies of the macOS build, run headless on one Mac, both connected through Photon Cloud (region `in`):
 
 | Step | Host saw | Client saw |
@@ -49,7 +68,7 @@ Run on 2026-12-14. Teams differ between runs because the seed comes from the tic
 
 | Build | Result |
 |---|---|
-| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.3.0-dev.apk`, 47 MB, versionCode 3. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
+| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.4.0-dev.apk`, 47 MB, versionCode 4. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
 | macOS standalone | ✅ Built and used by the two-instance test |
 
 ## Verified vs unverified
@@ -67,6 +86,10 @@ Run on 2026-12-14. Teams differ between runs because the seed comes from the tic
 | Online lobby panel and title screen online buttons | ⬜ **Unverified visually**: logic covered by the net test's service calls, UI not screenshotted online |
 | Phone ↔ phone / phone ↔ Mac play | ⬜ **Unverified**: needs devices |
 | Host leaving mid-session (clients return to title) | ⬜ **Unverified**: code path exists, not exercised |
+| Match flow, roles, capture, escape, Echo Scanner, Smoke Bomb, results, lobby reset | ✅ Verified by the two-instance match test |
+| Smoke blocking a capture in a live match | ⬜ Unit-tested geometry only |
+| Match HUD visuals (timer, blindfold, results panel, spectate bar) | ⬜ **Unverified visually**: driven by the same state the test checks, not screenshotted |
+| Spectator camera switching | ⬜ **Unverified**: headless test has no camera to look through |
 | Everything in Phases 2–7 | ⬜ Not implemented |
 
 ## Manual multiplayer checklist (from Phase 3)

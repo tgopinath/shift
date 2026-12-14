@@ -1,13 +1,13 @@
 # Development status
 
-Last updated: 2026-12-14 (Phase 3)
+Last updated: 2026-12-14 (Phase 4)
 
 | Phase | State |
 |---|---|
 | 1 — Foundation | **Done**: Fusion 2.1.4 imported, compiles on Unity 6.6, live host session verified |
 | 2 — Single-player prototype | **Done (v0.2.0)**: verified by automated tests and rendered screenshots; not yet run on a phone |
 | 3 — Multiplayer foundation | **Done (v0.3.0)**: two-instance test passes against Photon Cloud; not yet tried on phones |
-| 4 — Complete gameplay | Not started |
+| 4 — Complete gameplay | **Done (v0.4.0)**: full match verified by the two-instance test; not yet tried on phones |
 | 5 — Content | Not started |
 | 6 — UI and progression | Not started |
 | 7 — Optimisation and release | Not started |
@@ -72,6 +72,27 @@ Known limits (by design for this phase):
 - **Reconnection is not implemented**: a dropped client returns to the title screen and can rejoin with the code.
 - Starting a match only assigns teams; the match state machine (timer, capture, escape) is Phase 4.
 - Hidden-information protection (Area of Interest, no identity on disguised props) is Phase 4.
+
+## Phase 4 — Complete gameplay ✅ (v0.4.0)
+
+Defaults used while D2/D3 are open: match **45 s hide + 4 min hunt + 45 s escape = 5 min 30 s**; the **gate opens at the escape phase**. Shrines stay an offline prototype (objectives aren't networked yet).
+
+- **Match flow** (host, `SessionState`): Start → teams (`TeamAllocator`; fewest past seeker turns first) → every player reset and lined up → **Hiding → Hunting → Escape → Results → back to lobby** on the shared `MatchPhaseMachine`. Phase, phase ticks, outcome and reason are networked; clients only display them.
+- **Roles** (`NetworkPlayer.ApplyRoleRules`, applied by the host and predicted by clients): seekers are **frozen and blindfolded** while hiders hide; only hiders disguise or rotate; only seekers catch; abilities only during the match.
+- **Capture** (host only): the host rebuilds the seeker's crosshair ray from their yaw/pitch (`AimMath`), sphere-casts, and accepts the first player hit if it's an active hider within **3 m** of the seeker's body, not behind a wall and not through smoke. One-shot per target (captured players leave the field). A wrong guess locks out for 1.5 s. Clients never submit hits.
+- **Escape** (host only): during the escape phase the gate bars drop and a hider entering the courtyard zone behind the gate escapes.
+- **Win rules** (shared `WinEvaluator`): an escape → hiders win; everyone caught → seekers win; escape timer ends → seekers win; a team emptied by leaving → the other team wins.
+- **Detection** (`Shift.Detection`): the host notes each hider's suspicious actions (running, jumping, moving while disguised, transforming) in a **host-only** `SuspicionTracker` that is never replicated. **Echo Scanner** (seeker, 15 s cooldown, 10 m radius): everyone sees and hears the pulse; only the scanning seeker gets pings, placed at a **random point within 1.5 m** of recently suspicious hiders. Still hiders aren't revealed. No player IDs are sent.
+- **Smoke Bomb** (hider, 25 s cooldown, 6 s, 2.6 m): a networked smoke cloud everyone sees; the host refuses captures whose line passes through it.
+- **Abilities** are data (`ScriptableObjects/Abilities`: EchoScanner, SmokeBomb, AbilitySet with capture/suspicion tuning). Decoy, Speed Boost, Freeze Trap and Motion Detector have enum slots for later.
+- **Spectating**: caught and escaped players lose their body and collisions and watch **seekers only** (tap to switch), so spectating can't be used to find hidden players.
+- **HUD**: phase + clock, role and "N of M hiders left", CATCH button + crosshair (seekers), ability button with cooldown ring, seeker blindfold with countdown, phase toasts and buzz, spectate bar, results panel (outcome, reason, every player's team and fate, countdown back to the lobby). The lobby panel hides during matches.
+- **Map**: walled exit courtyard behind the gate with a glowing escape zone and a beacon that lights when the gate opens.
+- **Tests**: fast-match mode (`-shiftFastMatch`: 4 s / 25 s / 12 s / 4 s) for the two-instance test.
+
+Hidden-information limits in Host Mode (to fix before a public competitive release, Phase 7):
+- Every client still receives every player's transform and team (Fusion replicates them); a modified client could locate disguised players. Area of Interest and dedicated servers are the planned mitigation.
+- Disguise IDs are replicated (needed to draw the prop). They don't reveal which props are players by themselves, but combined with the above they do.
 
 ## Open decisions
 - **D2 match length**: default kept at 45 + 240 + 45 = 5 min 30 s (one field in `DefaultMatchSettings`).

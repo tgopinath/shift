@@ -553,13 +553,44 @@ namespace Shift.Editor
         {
             var gate = new GameObject("EscapeGate").transform;
             gate.SetParent(_env, false);
+            gate.position = new Vector3(0f, 0f, 22f);
             var pillar = Mat("GatePillar", new Color(0.45f, 0.35f, 0.25f));
             Solid("Pillar_W", new Vector3(-2.8f, 2f, 22f), new Vector3(0.8f, 4f, 0.8f), pillar, gate);
             Solid("Pillar_E", new Vector3(2.8f, 2f, 22f), new Vector3(0.8f, 4f, 0.8f), pillar, gate);
             Solid("Arch", new Vector3(0f, 4.2f, 22f), new Vector3(6.4f, 0.6f, 0.9f), Mat("GateArch", new Color(0.75f, 0.3f, 0.2f)), gate);
-            // Closed bars until the escape phase (Phase 4 opens them).
+            // Bars close the gate until the escape phase.
             var bars = Solid("GateBars", new Vector3(0f, 1.6f, 22f), new Vector3(4.8f, 3.2f, 0.2f), Mat("GateBars", new Color(0.2f, 0.2f, 0.25f), 0.6f), gate);
-            bars.name = "GateBars (closed)";
+            bars.isStatic = false;
+            // Bars mustn't carve the NavMesh: the way out exists, it's just locked.
+            bars.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
+
+            // Exit courtyard beyond the gate (z 22..27), walled, with the escape zone at its far end.
+            var court = Mat("Courtyard", new Color(0.28f, 0.24f, 0.34f), 0.2f);
+            Solid("Courtyard_Ground", new Vector3(0f, -0.25f, 24.8f), new Vector3(5.6f, 0.5f, 5f), court, gate);
+            var wall = Mat("Wall", new Color(0.32f, 0.26f, 0.42f));
+            Solid("Courtyard_W", new Vector3(-3.1f, 1.7f, 24.8f), new Vector3(0.6f, 3.4f, 5f), wall, gate);
+            Solid("Courtyard_E", new Vector3(3.1f, 1.7f, 24.8f), new Vector3(0.6f, 3.4f, 5f), wall, gate);
+            Solid("Courtyard_N", new Vector3(0f, 1.7f, 27.6f), new Vector3(6.8f, 3.4f, 0.6f), wall, gate);
+            Decor("EscapeGlow", new Vector3(0f, 0.02f, 25.6f), new Vector3(4.6f, 0.02f, 2.6f), Mat("EscapeGlow", new Color(0.4f, 1f, 0.7f), 0.1f, true, 1.5f));
+
+            var zoneGo = new GameObject("EscapeZone");
+            zoneGo.transform.SetParent(gate, false);
+            zoneGo.transform.position = new Vector3(0f, 1f, 25.6f);
+            zoneGo.layer = 2; // Ignore Raycast
+            var zone = zoneGo.AddComponent<BoxCollider>();
+            zone.isTrigger = true;
+            zone.size = new Vector3(5f, 2.4f, 3.2f);
+
+            var beacon = new GameObject("Beacon").AddComponent<Light>();
+            beacon.transform.SetParent(gate, false);
+            beacon.transform.position = new Vector3(0f, 3.5f, 24.5f);
+            beacon.type = LightType.Point;
+            beacon.color = new Color(0.45f, 1f, 0.7f);
+            beacon.range = 10f;
+            beacon.intensity = 3f;
+            beacon.shadows = LightShadows.None;
+
+            gate.gameObject.AddComponent<EscapeGate>().Configure(bars, zone, beacon);
         }
 
         private static void BuildLanterns()

@@ -17,7 +17,7 @@ namespace Shift.Networking.Fusion
     /// in Host mode: the host's device is the state authority; the same code runs as a dedicated
     /// server later (GameMode.Server). Created once at startup and kept across scenes.
     /// </summary>
-    public sealed class FusionNetworkService : MonoBehaviour, INetworkService, ILobbyService, INetworkRunnerCallbacks
+    public sealed class FusionNetworkService : MonoBehaviour, INetworkService, ILobbyService, IMatchView, INetworkRunnerCallbacks
     {
         public static FusionNetworkService Instance { get; private set; }
 
@@ -54,8 +54,20 @@ namespace Shift.Networking.Fusion
             _rules = _content != null && _content.matchSettings != null ? _content.matchSettings.ToRules() : new MatchRules();
             Services.Register<INetworkService>(this);
             Services.Register<ILobbyService>(this);
+            Services.Register<IMatchView>(this);
+            if (HasArg("-shiftFastMatch"))
+            {
+                // Short phases for automated tests: 4 s hide, 25 s hunt, 12 s escape, 4 s results.
+                _rules = new MatchRules { HidingSeconds = 4f, HuntingSeconds = 25f, EscapeSeconds = 12f, ResultsSeconds = 4f, MapEventIntervalSeconds = 10f, MapEventWarningSeconds = 2f };
+            }
             NetworkPlayer.LocalSpawned += OnLocalPlayerSpawned;
         }
+
+        private static bool HasArg(string name) => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), name) >= 0;
+
+        /// <summary>Host: replaces the match rules (tests).</summary>
+        public void SetRules(MatchRules rules) => _rules = rules ?? new MatchRules();
+        public MatchRules Rules => _rules;
 
         private void OnDestroy()
         {
@@ -275,16 +287,127 @@ namespace Shift.Networking.Fusion
             return LobbyRules.CanStart(total, ready, min, out reason);
         }
 
-        public void StartMatch()
+        public void StartMatch() => StartMatch(-1);
+
+        /// <summary>Host: starts a match. forcedSeekerId ≥ 0 makes that player the only seeker (tests).</summary>
+        public void StartMatch(int forcedSeekerId)
         {
             if (!CanStart(out _) || SessionState.Instance == null) return;
-            SessionState.Instance.HostAssignTeams(NetworkPlayer.All, _rules);
+            SessionState.Instance.HostStartMatch(NetworkPlayer.All, _rules, forcedSeekerId);
         }
 
         public void ReturnToLobby()
         {
             if (!IsHost || SessionState.Instance == null) return;
             SessionState.Instance.HostReturnToLobby(NetworkPlayer.All);
+        }
+
+        // ---------------- IMatchView ----------------
+
+        private NetworkPlayer _spectating;
+
+        private static NetworkPlayer LocalPlayer()
+        {
+            foreach (var p in NetworkPlayer.All) if (p != null && p.IsLocal) return p;
+            return null;
+        }
+
+        public bool InMatch => SessionState.Instance != null && SessionState.Instance.Match != MatchPhase.NotStarted;
+        public MatchPhase MatchPhaseNow => SessionState.Instance != null ? SessionState.Instance.Match : MatchPhase.NotStarted;
+        MatchPhase IMatchView.Phase => MatchPhaseNow;
+        public float SecondsLeft => SessionState.Instance != null ? SessionState.Instance.SecondsLeft : 0f;
+        public MatchOutcome Outcome => SessionState.Instance != null ? SessionState.Instance.Outcome : MatchOutcome.Undecided;
+        public OutcomeReason Reason => SessionState.Instance != null ? SessionState.Instance.Reason : OutcomeReason.None;
+        public Team LocalTeam => LocalPlayer()?.Team ?? Team.None;
+        public bool LocalCaptured => LocalPlayer()?.Captured ?? false;
+        public bool LocalEscaped => LocalPlayer()?.Escaped ?? false;
+
+        public int HidersLeft
+        {
+            get { var s = SessionState.Count(NetworkPlayer.All); return s.HidersRemaining; }
+        }
+
+        public int HidersTotal
+        {
+            get { var s = SessionState.Count(NetworkPlayer.All); return s.HidersAtStart; }
+        }
+
+        public string AbilityName
+        {
+            get
+            {
+                var a = _content != null && _content.abilities != null ? _content.abilities.For(LocalTeam) : null;
+                return a != null ? a.displayName : string.Empty;
+            }
+        }
+
+        public float AbilityReady01 => Readiness(p => p.AbilityReadyTick, () =>
+        {
+            var a = _content != null && _content.abilities != null ? _content.abilities.For(LocalTeam) : null;
+            return a != null ? a.cooldownSeconds : 1f;
+        });
+
+        public float CaptureReady01 => Readiness(p => p.CaptureReadyTick, () => _content != null && _content.abilities != null ? _content.abilities.captureMissCooldownSeconds : 1.5f);
+
+        private float Readiness(System.Func<NetworkPlayer, int> readyTick, System.Func<float> fullSeconds)
+        {
+            var p = LocalPlayer();
+            if (p == null || _runner == null) return 1f;
+            int left = readyTick(p) - (int)_runner.Tick;
+            if (left <= 0) return 1f;
+            float full = Mathf.Max(0.01f, fullSeconds()) * _runner.TickRate;
+            return Mathf.Clamp01(1f - left / full);
+        }
+
+        public string SpectatingName => _spectating != null && _spectating.Object != null && _spectating.Object.IsValid ? _spectating.DisplayName.ToString() : string.Empty;
+
+        /// <summary>Spectators follow seekers only, so watching can't be used to locate hidden players.</summary>
+        public void SpectateNext()
+        {
+            NetworkPlayer first = null, next = null;
+            bool passed = _spectating == null;
+            foreach (var p in NetworkPlayer.All)
+            {
+                if (p == null || p.Team != Team.Seeker || p.IsOut) continue;
+                if (first == null) first = p;
+                if (passed && next == null && p != _spectating) next = p;
+                if (p == _spectating) passed = true;
+            }
+            _spectating = next ?? first;
+        }
+
+        public void GetResults(List<ResultRow> into)
+        {
+            into.Clear();
+            foreach (var p in NetworkPlayer.All)
+            {
+                if (p == null || p.Object == null || !p.Object.IsValid || p.Team == Team.None) continue;
+                into.Add(new ResultRow { Name = p.DisplayName.ToString(), Team = p.Team, Captured = p.Captured, Escaped = p.Escaped, Captures = p.Captures, IsLocal = p.IsLocal });
+            }
+        }
+
+        private ThirdPersonCamera _camera;
+
+        private void LateUpdate()
+        {
+            if (_runner == null || !_runner.IsRunning) return;
+            var local = LocalPlayer();
+            if (local == null) return;
+            if (_camera == null) _camera = FindAnyObjectByType<ThirdPersonCamera>();
+            if (_camera == null) return;
+
+            bool spectate = local.IsOut && InMatch;
+            if (spectate)
+            {
+                if (_spectating == null || _spectating.Object == null || !_spectating.Object.IsValid || _spectating.IsOut) SpectateNext();
+                var target = _spectating != null ? _spectating.transform : local.transform;
+                if (_camera.Target != target) _camera.SetTarget(target);
+            }
+            else
+            {
+                _spectating = null;
+                if (_camera.Target != local.transform) _camera.SetTarget(local.transform);
+            }
         }
 
         // ---------------- INetworkRunnerCallbacks ----------------

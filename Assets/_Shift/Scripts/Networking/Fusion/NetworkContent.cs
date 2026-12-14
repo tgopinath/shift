@@ -17,5 +17,9 @@ namespace Shift.Networking.Fusion
         [Range(2, 30)] public int maxPlayers = 16;
         [Range(2, 30)] public int minPlayersToStart = 2;
         public Shift.Match.MatchSettings matchSettings;
+        public Shift.Abilities.AbilitySet abilities;
+        public GameObject smokePrefab;
+        [Tooltip("Transparent unlit material for scan rings, pings and smoke.")]
+        public Material fxMaterial;
     }
 }

@@ -8,7 +8,7 @@ A 3D multiplayer prop-hunt game for Android: hiders disguise themselves as objec
 - Multiplayer: Photon Fusion 2.1, **Host Mode**. One player's device is the authority; the same code runs on a dedicated server later.
 - Target: Android 8.0+ (API 26), ARM64, IL2CPP
 
-Current state: **Phase 3 (multiplayer foundation, v0.3.0)**. Create a private room or quick match, join with a 6-character code, run around the greybox Night Bazaar together with synced movement and disguises, ready up, and get teams assigned. There's no match timer or capture yet (Phase 4). Offline, you can still disguise as 10 props, open doors and light shrines. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+Current state: **Phase 4 (complete gameplay, v0.4.0)**. Host or join a room, ready up, and play full matches: hiders disguise and hide while seekers wait blindfolded, seekers hunt with the Echo Scanner and catch props, hiders throw smoke and escape through the gate when it opens. Then the results show and everyone returns to the lobby. Art is still greybox (Phase 5). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 ## Controls
 
@@ -20,7 +20,9 @@ Current state: **Phase 3 (multiplayer foundation, v0.3.0)**. Create a private ro
 | Disguise | SHIFT → pick an object, or aim at a prop and **Copy** | F opens the menu; 1–0 pick directly |
 | Change back | BACK (the SHIFT button while disguised) | X |
 | Rotate disguise | < > | Q / R |
-| Use (door, shrine) | USE (hold for shrines) | E |
+| Use (door, shrine; offline only for now) | USE (hold for shrines) | E |
+| Catch (seeker) | CATCH, aim with the crosshair | C or middle mouse |
+| Ability (Echo Scanner / Smoke Bomb) | ability button | G |
 | Menu | II (top-left) | Esc |
 
 ## Setup
@@ -52,7 +54,7 @@ Close the Unity Editor before running these; batch mode can't open a project the
 Install on a phone (USB debugging on):
 
 ```bash
-~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.3.0-dev.apk
+~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.4.0-dev.apk
 ```
 
 ## Project layout
@@ -66,11 +68,13 @@ Assets/_Shift/
   Scripts/Players      Shift.Players     input model, PlayerRoot, interactions
   Scripts/Movement     Shift.Movement    PlayerMotor, ThirdPersonCamera
   Scripts/Disguise     Shift.Disguise    disguise data, placement checks, DisguiseController
-  Scripts/Maps         Shift.Maps        Door, HoldStation
+  Scripts/Maps         Shift.Maps        Door, HoldStation, EscapeGate
+  Scripts/Detection    Shift.Detection   suspicion tracker, Echo Scan selection, capture geometry
+  Scripts/Abilities    Shift.Abilities   ability definitions and set
   Scripts/UI           Shift.UI          HUD, touch controls, menus
   Scripts/Audio        Shift.Audio       synthesised placeholder SFX
   Scripts/SaveSystem   Shift.SaveSystem  control settings
-  Scripts/…            Detection, Abilities, Economy (later phases)
+  Scripts/…            Economy (Phase 6)
   ScriptableObjects/   balance and content config (MatchSettings, disguises, abilities, maps)
   Scenes/              Bootstrap, MainMenu, Lobby, NightBazaar, Results
   Editor/              setup + build scripts

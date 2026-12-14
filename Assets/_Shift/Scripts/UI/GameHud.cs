@@ -36,6 +36,13 @@ namespace Shift.UI
         private byte _aimedId;
         private float _smoothedDt = 1f / 60f;
         private ILobbyService _lobby;
+        private IMatchView _match;
+        private TouchButton _abilityButton, _captureButton;
+        private Text _abilityLabel, _timer, _roleLine, _spectateLabel, _resultsTitle, _resultsReason, _resultsList, _blindText;
+        private Image _abilityCooldown, _captureCooldown;
+        private GameObject _blind, _results, _crosshair, _spectateBar, _jumpGo;
+        private MatchPhase _lastMatchPhase;
+        private readonly List<ResultRow> _resultRows = new List<ResultRow>();
         private GameObject _lobbyPanel;
         private Text _lobbyTitle, _lobbyList, _lobbyStatus, _readyLabel;
         private Button _readyButton, _startButton, _backButton;
@@ -61,6 +68,7 @@ namespace Shift.UI
             {
                 // The network layer attaches the local player when it spawns.
                 Services.TryGet(out _lobby);
+                Services.TryGet(out _match);
                 BuildLobbyPanel();
                 return;
             }
@@ -135,6 +143,14 @@ namespace Shift.UI
             _rotateR = UiFactory.ActionButton("RotateRight", safe, br, new Vector2(-400, 350), 120, ">", out _, out _);
             _input.rotateLeft = _rotateL;
             _input.rotateRight = _rotateR;
+            _abilityButton = UiFactory.ActionButton("Ability", safe, br, new Vector2(-640, 170), 150, "ABILITY", out _abilityLabel, out _abilityCooldown);
+            _abilityLabel.fontSize = 24;
+            _captureButton = UiFactory.ActionButton("Capture", safe, br, new Vector2(-430, 150), 170, "CATCH", out _, out _captureCooldown);
+            _input.ability = _abilityButton;
+            _input.capture = _captureButton;
+            _abilityButton.gameObject.SetActive(false);
+            _captureButton.gameObject.SetActive(false);
+            _jumpGo = _input.jump.gameObject;
 
             var promptRt = UiFactory.Rect("InteractPrompt", safe, br, br, new Vector2(1f, 0.5f), new Vector2(-300, 440), new Vector2(560, 80));
             _interactPrompt = UiFactory.Label(promptRt, "", UiTheme.FontBody, UiTheme.Text, TextAnchor.MiddleRight);
@@ -158,6 +174,7 @@ namespace Shift.UI
             _fps = UiFactory.Label(fpsRt, "", 28, UiTheme.TextDim, TextAnchor.UpperRight, FontStyle.Normal);
             _fps.gameObject.SetActive(Debug.isDebugBuild);
 
+            BuildMatchHud(canvasGo.transform, safe);
             _menu = BuildMenu(safe).gameObject;
             _menu.SetActive(false);
         }
@@ -259,6 +276,7 @@ namespace Shift.UI
                 _rotateL.gameObject.SetActive(disguised);
                 _rotateR.gameObject.SetActive(disguised);
             }
+            UpdateMatchHud();
 
             if (_interactor != null)
             {
@@ -276,6 +294,137 @@ namespace Shift.UI
 
             if (SelectorOpen) RefreshCopyButton();
             if (_lobbyPanel != null && Time.unscaledTime >= _nextLobbyRefresh) RefreshLobby();
+        }
+
+        // ---------- match HUD ----------
+
+        private void BuildMatchHud(Transform canvas, Transform safe)
+        {
+            var top = new Vector2(0.5f, 1f);
+            var timerRt = UiFactory.Rect("Timer", safe, top, top, top, new Vector2(0, -20), new Vector2(520, 80));
+            _timer = UiFactory.Label(timerRt, "", 56, UiTheme.Text);
+            _timer.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.7f);
+            var roleRt = UiFactory.Rect("Role", safe, top, top, top, new Vector2(0, -96), new Vector2(900, 50));
+            _roleLine = UiFactory.Label(roleRt, "", 30, UiTheme.TextDim, TextAnchor.MiddleCenter, FontStyle.Normal);
+            _roleLine.supportRichText = true;
+            // Move the toast below the timer.
+            ((RectTransform)_toast.transform.parent).anchoredPosition = new Vector2(0, -150);
+
+            var cross = UiFactory.Rect("Crosshair", safe, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(26, 26));
+            UiFactory.Image(cross, new Color(1f, 1f, 1f, 0.85f), UiSprites.Circle, false);
+            var dot = UiFactory.Rect("Dot", cross, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(12, 12));
+            UiFactory.Image(dot, UiTheme.Orange, UiSprites.Circle, false);
+            _crosshair = cross.gameObject;
+            _crosshair.SetActive(false);
+
+            // Seeker blindfold during the hiding phase (full screen, above the world, below menus).
+            var blind = UiFactory.Stretch("Blindfold", canvas);
+            UiFactory.Image(blind, new Color(0.02f, 0.02f, 0.06f, 0.97f), null, false);
+            _blindText = UiFactory.Label(blind, "", 56, UiTheme.Amber);
+            _blind = blind.gameObject;
+            _blind.SetActive(false);
+            blind.SetSiblingIndex(1); // above the look area, below the safe-area controls
+
+            var spec = UiFactory.Rect("Spectate", safe, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 40), new Vector2(900, 110));
+            UiFactory.Image(spec, UiTheme.NavyPanel, UiSprites.Rounded);
+            _spectateLabel = UiFactory.Label(spec, "", 34, UiTheme.Text);
+            var specBtn = spec.gameObject.AddComponent<Button>();
+            specBtn.onClick.AddListener(() => _match?.SpectateNext());
+            _spectateBar = spec.gameObject;
+            _spectateBar.SetActive(false);
+
+            var res = UiFactory.Rect("Results", safe, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1100, 760));
+            UiFactory.Image(res, UiTheme.NavyPanel, UiSprites.Rounded);
+            var rt1 = UiFactory.Rect("Outcome", res, top, top, top, new Vector2(0, -30), new Vector2(1000, 110));
+            _resultsTitle = UiFactory.Label(rt1, "", 84, UiTheme.Amber);
+            var rt2 = UiFactory.Rect("Reason", res, top, top, top, new Vector2(0, -140), new Vector2(1000, 60));
+            _resultsReason = UiFactory.Label(rt2, "", 36, UiTheme.Text, TextAnchor.MiddleCenter, FontStyle.Normal);
+            var rt3 = UiFactory.Rect("Rows", res, top, top, top, new Vector2(0, -220), new Vector2(900, 480));
+            _resultsList = UiFactory.Label(rt3, "", 32, UiTheme.Text, TextAnchor.UpperLeft, FontStyle.Normal);
+            _resultsList.supportRichText = true;
+            _results = res.gameObject;
+            _results.SetActive(false);
+        }
+
+        private void UpdateMatchHud()
+        {
+            if (_match == null || !_match.InMatch)
+            {
+                if (_timer.text.Length > 0) { _timer.text = string.Empty; _roleLine.text = string.Empty; }
+                SetMatchControls(Team.None, false, MatchPhase.NotStarted);
+                _blind.SetActive(false);
+                _results.SetActive(false);
+                _spectateBar.SetActive(false);
+                _lastMatchPhase = MatchPhase.NotStarted;
+                return;
+            }
+
+            var phase = _match.Phase;
+            var team = _match.LocalTeam;
+            bool isOut = _match.LocalCaptured || _match.LocalEscaped;
+            _timer.text = phase == MatchPhase.Results ? string.Empty : $"{MatchText.PhaseLabel(phase)}  {MatchText.Clock(_match.SecondsLeft)}";
+            _timer.color = phase == MatchPhase.Escape ? UiTheme.Orange : UiTheme.Text;
+            string roleColor = team == Team.Seeker ? "#FF7A3D" : "#7FE3B0";
+            _roleLine.text = phase == MatchPhase.Results ? string.Empty
+                : $"<color={roleColor}>{(team == Team.Seeker ? "SEEKER" : "HIDER")}</color>   ·   {_match.HidersLeft} of {_match.HidersTotal} hiders left";
+
+            bool blind = team == Team.Seeker && phase == MatchPhase.Hiding;
+            _blind.SetActive(blind);
+            if (blind) _blindText.text = $"Hiders are hiding…\n{MatchText.Clock(_match.SecondsLeft)}";
+
+            SetMatchControls(team, !isOut && phase != MatchPhase.Results, phase);
+
+            _spectateBar.SetActive(isOut && phase != MatchPhase.Results);
+            if (isOut) _spectateLabel.text = (_match.LocalEscaped ? "You escaped! " : "You were caught. ") +
+                (string.IsNullOrEmpty(_match.SpectatingName) ? "Watching…" : $"Watching {_match.SpectatingName} · tap to switch");
+
+            if (team == Team.Seeker)
+            {
+                _captureCooldown.fillAmount = 1f - _match.CaptureReady01;
+            }
+            _abilityLabel.text = string.IsNullOrEmpty(_match.AbilityName) ? "ABILITY" : _match.AbilityName.ToUpperInvariant().Replace(" ", "\n");
+            _abilityCooldown.fillAmount = 1f - _match.AbilityReady01;
+
+            if (phase != _lastMatchPhase)
+            {
+                if (phase == MatchPhase.Hiding) ShowToast(team == Team.Seeker ? "You are a SEEKER. Wait…" : "You are a HIDER. Hide!");
+                else if (phase == MatchPhase.Hunting) ShowToast(team == Team.Seeker ? "Go find them!" : "The seekers are coming");
+                else if (phase == MatchPhase.Escape) ShowToast("The gate is OPEN. Escape north!");
+                ControlSettings.Buzz();
+                _lastMatchPhase = phase;
+            }
+
+            _results.SetActive(phase == MatchPhase.Results);
+            if (phase == MatchPhase.Results) RefreshResults();
+        }
+
+        private void SetMatchControls(Team team, bool active, MatchPhase phase)
+        {
+            bool seeker = team == Team.Seeker;
+            bool hider = team == Team.Hider || team == Team.None;
+            _disguiseButton.gameObject.SetActive(active ? hider : team == Team.None);
+            _captureButton.gameObject.SetActive(active && seeker && phase != MatchPhase.Hiding);
+            _abilityButton.gameObject.SetActive(active && team != Team.None && !(seeker && phase == MatchPhase.Hiding));
+            _crosshair.SetActive(active && seeker && phase != MatchPhase.Hiding);
+            _jumpGo.SetActive(active || team == Team.None);
+            if (!active && team != Team.None) { _rotateL.gameObject.SetActive(false); _rotateR.gameObject.SetActive(false); }
+        }
+
+        private void RefreshResults()
+        {
+            _resultsTitle.text = MatchText.Outcome(_match.Outcome);
+            _resultsTitle.color = _match.Outcome == MatchOutcome.HidersWin ? new Color(0.5f, 0.9f, 0.7f) : UiTheme.Orange;
+            _resultsReason.text = MatchText.Reason(_match.Reason) + $"\n<size=26>Back to the lobby in {Mathf.CeilToInt(_match.SecondsLeft)} s</size>";
+            _resultsReason.supportRichText = true;
+            _match.GetResults(_resultRows);
+            var sb = new System.Text.StringBuilder();
+            foreach (var r in _resultRows)
+            {
+                string fate = r.Team == Team.Seeker ? $"caught {r.Captures}" : r.Escaped ? "<color=#7FE3B0>escaped</color>" : r.Captured ? "<color=#FF7A3D>caught</color>" : "survived";
+                string team = r.Team == Team.Seeker ? "<color=#FF7A3D>Seeker</color>" : "<color=#7FE3B0>Hider</color>";
+                sb.Append(r.IsLocal ? "<b>" : "").Append(r.Name).Append(r.IsLocal ? " (you)</b>" : "").Append("   ").Append(team).Append("   ").Append(fate).Append('\n');
+            }
+            _resultsList.text = sb.ToString();
         }
 
         // ---------- online lobby ----------
@@ -339,6 +488,7 @@ namespace Shift.UI
             _lobbyList.text = sb.ToString();
 
             bool lobby = phase == LobbyPhase.Lobby;
+            _lobbyPanel.SetActive(lobby);
             _readyButton.gameObject.SetActive(lobby);
             _readyLabel.text = _lobby.LocalReady ? "Not ready" : "Ready";
             _startButton.gameObject.SetActive(lobby && _lobby.IsHost);

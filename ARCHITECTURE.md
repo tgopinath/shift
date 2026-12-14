@@ -150,5 +150,28 @@ sequenceDiagram
 - Effects are presentation: `NetworkPlayer.Render` compares the rendered disguise ID with the last one shown and plays the puff and sound once. Simulation never plays effects online, so rollback can't double them.
 - Clients can't change their team, outcome or ready state directly. Ready and name go through RPCs that the host validates.
 
+## Match (Phase 4)
+
+```mermaid
+flowchart LR
+  subgraph Host
+    SS[SessionState<br/>MatchPhaseMachine + WinEvaluator] -->|phase, ticks, outcome| NET[(network state)]
+    NP[NetworkPlayer sim<br/>ApplyRoleRules] --> CAP[HostTryCapture<br/>AimMath ray, reach, smoke]
+    NP --> AB[HostUseAbility<br/>EchoScan / SmokeCloud]
+    NP --> SUS[SuspicionTracker<br/>host-only]
+    SUS --> AB
+    NP --> ESC[EscapeGate.Contains]
+    CAP --> NET
+    ESC --> NET
+  end
+  NET --> HUD[Clients: HUD, gate, spectate]
+  AB -->|pulse to all| FX[Fx ring]
+  AB -->|pings to scanning seeker only| PING[Fx pings]
+```
+
+- The host's `SessionState.FixedUpdateNetwork` counts players (`Count`), ticks the machine, copies its state into networked properties, and returns everyone to the lobby when results finish.
+- Role rules are a pure function of (team, phase, input), so the owner's prediction and the host's simulation agree.
+- Information that would reveal disguised players (suspicion, scan candidates) exists only on the host.
+
 ## Shared vs Host mode
 Host Mode was chosen (2026-12-14) because Photon documents Shared → Server as a near-rewrite, and Shared Mode gives every client authority over its own player, which breaks hidden-identity and anti-cheat goals. Host Mode code runs unchanged as `GameMode.Server` on a dedicated server. In the MVP, if the host disconnects the match ends and players return to the menu.

@@ -8,7 +8,7 @@ namespace Shift.UI
     /// Merges the on-screen controls with keyboard and mouse (for the Editor and desktop test
     /// builds) into one <see cref="RawInput"/> per frame.
     /// Keyboard: WASD move, Shift run, Space jump, E interact, F disguise menu, X change back,
-    /// 1–0 disguise directly, Q/R rotate, right mouse drag to look, Esc menu.
+    /// 1–0 disguise directly, Q/R rotate, G ability, C or middle mouse capture, right mouse drag to look, Esc menu.
     /// </summary>
     public sealed class TouchInputSource : MonoBehaviour, IPlayerInputSource
     {
@@ -18,6 +18,8 @@ namespace Shift.UI
         public TouchButton interact;
         public TouchButton rotateLeft;
         public TouchButton rotateRight;
+        public TouchButton ability;
+        public TouchButton capture;
         public float mouseDegreesPerPixel = 0.12f;
 
         private static readonly Key[] DigitKeys =
@@ -47,6 +49,8 @@ namespace Shift.UI
             if (interact != null && interact.ReadAndClear()) b |= PlayerButtons.Interact;
             if (rotateLeft != null && rotateLeft.ReadAndClear()) b |= PlayerButtons.RotateLeft;
             if (rotateRight != null && rotateRight.ReadAndClear()) b |= PlayerButtons.RotateRight;
+            if (ability != null && ability.ReadAndClear()) b |= PlayerButtons.Ability;
+            if (capture != null && capture.ReadAndClear()) b |= PlayerButtons.Capture;
 
             ReadKeyboardMouse(ref raw, ref b);
 
@@ -77,6 +81,8 @@ namespace Shift.UI
                 if (kb.eKey.isPressed) b |= PlayerButtons.Interact;
                 if (kb.qKey.isPressed) b |= PlayerButtons.RotateLeft;
                 if (kb.rKey.isPressed) b |= PlayerButtons.RotateRight;
+                if (kb.gKey.isPressed) b |= PlayerButtons.Ability;
+                if (kb.cKey.isPressed) b |= PlayerButtons.Capture;
                 if (kb.xKey.wasPressedThisFrame) RequestDisguise(0);
                 for (int i = 0; i < DigitKeys.Length; i++)
                     if (kb[DigitKeys[i]].wasPressedThisFrame) RequestDisguise((byte)(i + 1));
@@ -85,6 +91,7 @@ namespace Shift.UI
             var mouse = Mouse.current;
             if (mouse != null && mouse.rightButton.isPressed)
                 raw.LookDeltaDegrees += mouse.delta.ReadValue() * mouseDegreesPerPixel;
+            if (mouse != null && mouse.middleButton.isPressed) b |= PlayerButtons.Capture;
         }
     }
 }

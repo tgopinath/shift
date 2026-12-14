@@ -13,7 +13,9 @@
     "Shift.Maps",
     "Shift.UI",
     "Shift.SaveSystem",
-    "UnityEngine.UI"
+    "UnityEngine.UI",
+    "Shift.Detection",
+    "Shift.Abilities"
   ],
   "includePlatforms": [
     "Editor"

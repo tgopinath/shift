@@ -21,6 +21,8 @@ namespace Shift.Networking.Fusion
 
         /// <summary>When set, replaces device input (automated tests and bots).</summary>
         public RawInput? Override { get; set; }
+        /// <summary>When set, replaces the camera yaw/pitch sent to the host (automated tests).</summary>
+        public Vector2? AimOverride { get; set; }
 
         public void Bind(IPlayerInputSource source, ThirdPersonCamera camera)
         {
@@ -48,8 +50,8 @@ namespace Shift.Networking.Fusion
             input.Set(new NetInput
             {
                 Move = _move,
-                Yaw = _camera != null ? _camera.Yaw : 0f,
-                Pitch = _camera != null ? _camera.Pitch : 0f,
+                Yaw = AimOverride.HasValue ? AimOverride.Value.x : _camera != null ? _camera.Yaw : 0f,
+                Pitch = AimOverride.HasValue ? AimOverride.Value.y : _camera != null ? _camera.Pitch : 0f,
                 Buttons = (ushort)buttons,
                 RequestedDisguise = _requestedDisguise,
             });

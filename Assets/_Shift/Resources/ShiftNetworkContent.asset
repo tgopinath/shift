@@ -19,3 +19,6 @@ MonoBehaviour:
   maxPlayers: 16
   minPlayersToStart: 2
   matchSettings: {fileID: 11400000, guid: 383582072a84d4e02bb3f8c83d5a498d, type: 2}
+  abilities: {fileID: 11400000, guid: db79ba56218684c95ac1c69d088474ad, type: 2}
+  smokePrefab: {fileID: 5680065121508559321, guid: 0b3b8525b36064a4e88dc88f019979c6, type: 3}
+  fxMaterial: {fileID: 2100000, guid: 4eb4d583601e04c03afe6392f46b3e9c, type: 2}

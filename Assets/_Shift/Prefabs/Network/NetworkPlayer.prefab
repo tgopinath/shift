@@ -389,6 +389,22 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9c35fa456a8f8465289b25a73dc42521, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Shift.Networking.Fusion::Shift.Networking.Fusion.NetworkPlayer
+  _DisplayName:
+    _length: 0
+    _data:
+      Data: 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000u
+  _Ready:
+    RawValue: 0
+  _Team: 0
+  _TimesSeeker: 0
+  _Captured:
+    RawValue: 0
+  _Escaped:
+    RawValue: 0
+  _Captures: 0
+  _AbilityReadyTick: 0
+  _CaptureReadyTick: 0
+  _DisguiseId: 0
 --- !u!1 &6385191139538074290
 GameObject:
   m_ObjectHideFlags: 0

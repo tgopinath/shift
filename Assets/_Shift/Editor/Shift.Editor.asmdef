@@ -17,7 +17,9 @@
     "Unity.AI.Navigation",
     "Shift.Networking",
     "Shift.Networking.Fusion",
-    "Fusion.Unity"
+    "Fusion.Unity",
+    "Shift.Abilities",
+    "Shift.Detection"
   ],
   "includePlatforms": [
     "Editor"

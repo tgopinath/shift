@@ -14,6 +14,7 @@ namespace Shift.Players
         RotateRight = 1 << 4,
         Interact = 1 << 5,
         Ability = 1 << 6,
+        Capture = 1 << 7,
     }
 
     /// <summary>
