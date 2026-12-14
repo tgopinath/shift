@@ -1,0 +1,14 @@
+{
+  "name": "Shift.Networking",
+  "rootNamespace": "Shift.Networking",
+  "references": ["Shift.Core","Shift.Match"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

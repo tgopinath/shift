@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9a61f81f83c124faf897ce1fea25306c, type: 3}
+  m_Name: DefaultMatchSettings
+  m_EditorClassIdentifier: Shift.Match::Shift.Match.MatchSettings
+  hidingSeconds: 45
+  huntingSeconds: 240
+  escapeSeconds: 45
+  resultsSeconds: 10
+  mapEventIntervalSeconds: 60
+  mapEventWarningSeconds: 5
+  minPlayers: 2
+  maxPlayers: 16
+  seekerBands:
+  - MinPlayers: 2
+    Seekers: 1
+  - MinPlayers: 5
+    Seekers: 2
+  - MinPlayers: 11
+    Seekers: 3
+  - MinPlayers: 21
+    Seekers: 4

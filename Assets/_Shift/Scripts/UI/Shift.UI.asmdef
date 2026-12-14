@@ -1,0 +1,14 @@
+{
+  "name": "Shift.UI",
+  "rootNamespace": "Shift.UI",
+  "references": ["Shift.Core","Shift.Match","Shift.Networking","Unity.InputSystem","UnityEngine.UI"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

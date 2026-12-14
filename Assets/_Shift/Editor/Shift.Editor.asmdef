@@ -1,0 +1,14 @@
+{
+  "name": "Shift.Editor",
+  "rootNamespace": "Shift.Editor",
+  "references": ["Shift.Core","Shift.Match","Shift.UI","UnityEngine.UI","Unity.RenderPipelines.Universal.Runtime","Unity.AI.Navigation"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

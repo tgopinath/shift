@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Runs the Unity 6 editor in batch mode against this project.
+#   Tools/unity.sh setup     # player settings, default assets, Bootstrap scene
+#   Tools/unity.sh test      # compile + edit-mode tests   -> Logs/tests.xml
+#   Tools/unity.sh playtest  # play-mode tests             -> Logs/playtests.xml
+#   Tools/unity.sh apk       # Builds/Android/SHIFT-<ver>-dev.apk
+#   Tools/unity.sh mac       # Builds/Mac/SHIFT.app (second player for multiplayer tests)
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VERSION="$(sed -n 's/^m_EditorVersion: //p' "$ROOT/ProjectSettings/ProjectVersion.txt")"
+EDITOR_DIR="${UNITY_EDITOR:-/Applications/Unity/Hub/Editor/$VERSION}"
+UNITY="$EDITOR_DIR/Unity.app/Contents/MacOS/Unity"
+[ -x "$UNITY" ] || { echo "Unity $VERSION not found. Install it with Unity Hub (with Android Build Support)."; exit 2; }
+mkdir -p "$ROOT/Logs"
+case "${1:-test}" in
+  setup)    "$UNITY" -batchmode -quit -nographics -projectPath "$ROOT" -executeMethod Shift.Editor.ShiftProjectSetup.SetupAll -logFile "$ROOT/Logs/setup.log" ;;
+  test)     "$UNITY" -batchmode -nographics -projectPath "$ROOT" -runTests -testPlatform EditMode -testResults "$ROOT/Logs/tests.xml" -logFile "$ROOT/Logs/tests.log" ;;
+  playtest) "$UNITY" -batchmode -projectPath "$ROOT" -runTests -testPlatform PlayMode -testResults "$ROOT/Logs/playtests.xml" -logFile "$ROOT/Logs/playtests.log" ;;
+  apk)      "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget Android -executeMethod Shift.Editor.BuildScript.BuildAndroidDevApk -logFile "$ROOT/Logs/build-android.log" ;;
+  mac)      "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget OSXUniversal -executeMethod Shift.Editor.BuildScript.BuildMac -logFile "$ROOT/Logs/build-mac.log" ;;
+  *) echo "unknown command: $1"; exit 1 ;;
+esac
