@@ -44,6 +44,8 @@ Phase 6 edit-mode: reward rules (every term, no negative counts), level carry-ov
 Phase 6 play-mode: every menu screen opens and Back returns to the previous one; Practice loads the Night Bazaar; screenshots of all 13 menu screens (`Logs/shots/menu_*.png`).
 Phase 6 additions to the two-instance test: **hostRewardGranted** (seeker +185 XP / +30 coins), **clientRewardMatch1** (caught hider +50 / +10), **clientRewardMatch2** (escaped winner +375 / +35).
 
+v0.7.4: terrace model parts present; rooftop, ramp, east rail and storage roof keep their colliders and draw via the Blender models; a ray onto the deck still hits the platform at 2.4 m; render budget 136k triangles / 383 submissions.
+
 v0.7.3: town model parts present; `Buildings_UseBlenderModels_AndGateBarsToggle` (walls and shops keep colliders and draw via Blender meshes; the bars group is unscaled, blocks when closed, and opening the gate removes the model and collider); render budget 133k triangles / 379 submissions. Network tests weren't re-run: visual-only change, same colliders, and the gate toggle is covered by this test.
 
 v0.7.2: `MarketArtTests` (stall and lamp model parts present); `Stalls_UseBlenderModel_WithCollidersKept` (counter keeps its collider, draws via merged Blender meshes); render budget 105k triangles / 389 submissions. Network tests weren't re-run: visual-only change, same colliders.
@@ -95,7 +97,7 @@ Run on 2026-12-14. Teams differ between runs because the seed comes from the tic
 
 | Build | Result |
 |---|---|
-| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.7.3-dev.apk`, versionCode 10. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
+| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.7.4-dev.apk`, versionCode 11. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
 | Android release AAB | ✅ Built, `Builds/Android/SHIFT-0.7.0-unsigned-debugkey.aab`, 37 MB (IL2CPP arm64 libs + manifest checked). **Debug-signed**: needs the upload key for Play |
 | macOS standalone | ✅ Built and used by the two-instance and scale tests |
 

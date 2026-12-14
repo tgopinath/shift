@@ -115,6 +115,17 @@ namespace Shift.Tests
             Assert.IsNull(shop.GetComponent<MeshRenderer>(), "…drawn by the Blender shop");
             Assert.IsNotNull(GameObject.Find("ShopsVisual"));
 
+            foreach (var n in new[] { "Rooftop", "Ramp", "Rail_E", "Storage_Roof" })
+            {
+                var go = GameObject.Find(n);
+                Assert.IsNotNull(go.GetComponent<BoxCollider>(), n + " still collides");
+                Assert.IsNull(go.GetComponent<MeshRenderer>(), n + " is drawn by the Blender terrace models");
+            }
+            Assert.IsNotNull(GameObject.Find("TerraceVisual"));
+            // The rooftop is still walkable: a ray straight down onto the deck hits the platform collider at 2.4 m.
+            Assert.IsTrue(Physics.Raycast(new Vector3(-17f, 6f, -18f), Vector3.down, out var hit, 10f));
+            Assert.AreEqual(2.4f, hit.point.y, 0.02f);
+
             var gate = Object.FindAnyObjectByType<EscapeGate>();
             var bars = gate.transform.Find("GateBars (closed)");
             Assert.IsTrue(bars.gameObject.activeSelf);

@@ -132,6 +132,12 @@ namespace Shift.Tests
             foreach (var mf in town.GetComponentsInChildren<UnityEngine.MeshFilter>(true)) names.Add(mf.name);
             foreach (var n in new[] { "Shop__Plaster", "Shop__RoofTile", "Wall__Plaster", "Wall__Stone", "Gate__Stone", "GateBars__Iron" })
                 NUnit.Framework.Assert.IsTrue(names.Contains(n), n);
+            var terrace = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/_Shift/Art/Environment/ShiftTerrace.fbx");
+            NUnit.Framework.Assert.IsNotNull(terrace, "Blender terrace model");
+            names.Clear();
+            foreach (var mf in terrace.GetComponentsInChildren<UnityEngine.MeshFilter>(true)) names.Add(mf.name);
+            foreach (var n in new[] { "Terrace__Stone", "Terrace__Wood", "Ramp__Wood", "FlatRoof__RoofTile" })
+                NUnit.Framework.Assert.IsTrue(names.Contains(n), n);
         }
     }
 }

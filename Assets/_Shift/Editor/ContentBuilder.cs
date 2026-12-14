@@ -238,6 +238,35 @@ namespace Shift.Editor
         public const string PropsModelPath = Root + "/Art/Objects/ShiftProps.fbx";
         public const string MarketModelPath = Root + "/Art/Environment/ShiftMarket.fbx";
         public const string TownModelPath = Root + "/Art/Environment/ShiftTown.fbx";
+        public const string TerraceModelPath = Root + "/Art/Environment/ShiftTerrace.fbx";
+        private static Transform _terraceVisual;
+
+        /// <summary>Terrace models are authored in map axes; this turn cancels the FBX axis conversion.</summary>
+        private static readonly Quaternion MapAxes = Quaternion.Euler(0f, 180f, 0f);
+
+        private static Transform TerraceVisual
+        {
+            get
+            {
+                if (_terraceVisual == null)
+                {
+                    _terraceVisual = new GameObject("TerraceVisual").transform;
+                    _terraceVisual.SetParent(_env, false);
+                    _terraceVisual.gameObject.isStatic = true;
+                }
+                return _terraceVisual;
+            }
+        }
+
+        private static Material TerraceMat(string name)
+        {
+            switch (name)
+            {
+                case "Coping": return Mat("Coping", new Color(0.27f, 0.24f, 0.33f), 0.2f);
+                case "CopingTop": return Mat("Stone", new Color(0.4f, 0.36f, 0.46f), 0.15f);
+                default: return TownMat("Terrace", name);
+            }
+        }
         private static Transform _wallsVisual;
 
         private static Material TownMat(string model, string name)
@@ -501,6 +530,8 @@ namespace Shift.Editor
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             _propCount = 0;
+            _terraceVisual = null;
+            _wallsVisual = null;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = new Color(0.38f, 0.33f, 0.62f);
@@ -720,7 +751,9 @@ namespace Shift.Editor
             SkinWall(Solid("Storage_W_S", new Vector3(11f, h / 2, 12.2f), new Vector3(t, h, 6.4f), mat));
             SkinWall(Solid("Storage_W_N", new Vector3(11f, h / 2, 19.15f), new Vector3(t, h, 5.1f), mat));
             Solid("Storage_Lintel", new Vector3(11f, 2.85f, 16f), new Vector3(t, 0.7f, 1.2f), Mat("Stone", new Color(0.4f, 0.36f, 0.46f), 0.15f));
-            Solid("Storage_Roof", new Vector3(16.35f, h + 0.1f, 15.35f), new Vector3(10.9f, 0.2f, 13f), Mat("ShopRoof", new Color(0.55f, 0.22f, 0.25f)));
+            var storageRoof = Solid("Storage_Roof", new Vector3(16.35f, h + 0.1f, 15.35f), new Vector3(10.9f, 0.2f, 13f), Mat("ShopRoof", new Color(0.55f, 0.22f, 0.25f)));
+            if (PlaceModel(TerraceModelPath, "FlatRoof", TerraceVisual, storageRoof.transform.position, MapAxes, TerraceMat) > 0)
+                ColliderOnly(storageRoof);
 
             // Door in the 1.2 m gap (z 15.4..16.6), hinge at the south jamb.
             var frame = new GameObject("StorageDoor").transform;
@@ -750,17 +783,28 @@ namespace Shift.Editor
         {
             // South-west raised platform (x -21..-13, z -21..-14) at 2.4 m, ramp up from the north.
             var stone = Mat("Rooftop", new Color(0.42f, 0.34f, 0.5f));
-            Solid("Rooftop", new Vector3(-17.35f, 1.2f, -17.85f), new Vector3(8.7f, 2.4f, 7.7f), stone);
+            var platform = Solid("Rooftop", new Vector3(-17.35f, 1.2f, -17.85f), new Vector3(8.7f, 2.4f, 7.7f), stone);
             const float rise = 2.4f, run = 6f;
             float len = Mathf.Sqrt(rise * rise + run * run);
             float angle = Mathf.Atan2(rise, run) * Mathf.Rad2Deg;
-            Solid("Ramp", new Vector3(-15f, rise / 2f - 0.12f, -14f + run / 2f), new Vector3(2.4f, 0.25f, len + 0.2f), WoodDark, null,
+            var ramp = Solid("Ramp", new Vector3(-15f, rise / 2f - 0.12f, -14f + run / 2f), new Vector3(2.4f, 0.25f, len + 0.2f), WoodDark, null,
                 Quaternion.Euler(angle, 0f, 0f));
             // Railing on the platform's open edges (leaves the ramp gap).
             var rail = Mat("Rail", new Color(0.25f, 0.2f, 0.3f));
-            Solid("Rail_E", new Vector3(-13.05f, 2.85f, -17.85f), new Vector3(0.1f, 0.9f, 7.7f), rail);
-            Solid("Rail_N_W", new Vector3(-18.95f, 2.85f, -14.05f), new Vector3(5.5f, 0.9f, 0.1f), rail);
-            Solid("Rail_N_E", new Vector3(-13.4f, 2.85f, -14.05f), new Vector3(0.8f, 0.9f, 0.1f), rail);
+            var rails = new[]
+            {
+                Solid("Rail_E", new Vector3(-13.05f, 2.85f, -17.85f), new Vector3(0.1f, 0.9f, 7.7f), rail),
+                Solid("Rail_N_W", new Vector3(-18.95f, 2.85f, -14.05f), new Vector3(5.5f, 0.9f, 0.1f), rail),
+                Solid("Rail_N_E", new Vector3(-13.4f, 2.85f, -14.05f), new Vector3(0.8f, 0.9f, 0.1f), rail),
+            };
+            // Blender terrace (stone walls, piers, plank deck, railings, lanterns) and plank ramp; colliders stay.
+            if (PlaceModel(TerraceModelPath, "Terrace", TerraceVisual, new Vector3(-17.35f, 0f, -17.85f), MapAxes, TerraceMat) > 0)
+            {
+                ColliderOnly(platform);
+                foreach (var r in rails) ColliderOnly(r);
+            }
+            if (PlaceModel(TerraceModelPath, "Ramp", TerraceVisual, ramp.transform.position, ramp.transform.rotation * MapAxes, TerraceMat) > 0)
+                ColliderOnly(ramp);
         }
 
         private static void BuildEscapeGate()
@@ -1024,6 +1068,7 @@ namespace Shift.Editor
                 MeshMerge.Merge(lanterns, "Lanterns", ShadowCastingMode.Off, lights.ToArray());
             }
             if (_wallsVisual != null) MeshMerge.Merge(_wallsVisual.gameObject, "Walls", ShadowCastingMode.On);
+            if (_terraceVisual != null) MeshMerge.Merge(_terraceVisual.gameObject, "Terrace", ShadowCastingMode.On);
             int si = 0;
             foreach (var sv in ShopVisuals)
             {

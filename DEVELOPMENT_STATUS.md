@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-14 (v0.7.3 art polish)
+Last updated: 2026-12-14 (v0.7.4 art polish)
 
 | Phase | State |
 |---|---|
@@ -110,7 +110,14 @@ Hidden-information limits in Host Mode (to fix before a public competitive relea
 - **Character**: a stylized market runner modelled in **Blender from a script** (`Blender/make_character.py`: bean body, round face with eyes, cap, vendor scarf, mitten hands, shoes; about 1,300 faces), imported as FBX. `CharacterBuilder` generates **9 animation clips** from the rest pose (idle, walk, run, jump, fall, capture lunge, victory hop, defeat slump, transform pop) and an **Animator Controller** with a speed blend tree and jump/fall/action/outcome states. `CharacterAnimator` drives it from actual motion, so it works for remote players too. Each player gets a body colour from an 8-colour palette.
 - **Art pass**: festoon light strings with coloured bulbs across the street, warmer ambient light.
 
-Deferred: **baked lighting** (map events change lights at runtime, so the street lights stay realtime). The rooftop platform, its ramp and the storage room's flat roof are still box-built.
+Deferred: **baked lighting** (map events change lights at runtime, so the street lights stay realtime). Every piece of map geometry is now a Blender model; the only primitive-built objects left are the shrines' plinths, the street paving strip and the ground.
+
+### Art polish (v0.7.4): Blender rooftop terrace, ramp and storage roof
+- `Blender/make_terrace.py` → `Art/Environment/ShiftTerrace.fbx`, modelled in map axes and placed with a 180° turn that cancels the FBX axis conversion:
+  - **Terrace** (1,048 faces): stone retaining walls with course bands and buttress piers (only 6 cm proud, so no invisible clipping), coping, a plank deck, wooden railings on the east and north edges leaving the **gap exactly where the ramp lands**, and lanterns on the posts either side of it.
+  - **Ramp** (250 faces): stringers, planks and grip cleats, placed with the collider's own tilt.
+  - **Storage roof** (138 faces): tile ridges, fascia boards, a hatch and a vent pipe.
+- Colliders are unchanged. A test checks the deck is still walkable at 2.4 m. Render budget: **136k triangles, 383 submissions** (budget 150k / 400).
 
 ### Art polish (v0.7.3): Blender shops, walls and escape gate
 - `Blender/make_town.py` → `Art/Environment/ShiftTown.fbx`:
