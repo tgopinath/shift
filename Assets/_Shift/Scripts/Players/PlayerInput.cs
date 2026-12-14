@@ -49,6 +49,14 @@ namespace Shift.Players
         }
 
         public bool WasPressed(PlayerButtons b) => (Pressed & b) != 0;
+
+        /// <summary>Edges from an explicit previous state (networked), so resimulation gives the same presses.</summary>
+        public static ButtonEdges From(PlayerButtons previous, PlayerButtons current)
+        {
+            var e = new ButtonEdges { _previous = previous };
+            e.Update(current);
+            return e;
+        }
     }
 
     /// <summary>Raw device input before camera angles are applied.</summary>

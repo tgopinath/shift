@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: edb5dfd3f7730414a991e87a709ee98b, type: 3}
+  m_Name: ShiftNetworkContent
+  m_EditorClassIdentifier: Shift.Networking.Fusion::Shift.Networking.Fusion.NetworkContent
+  playerPrefab: {fileID: 4999365176718248150, guid: 5e5f0cebd568b491d8f19299308b0266, type: 3}
+  sessionPrefab: {fileID: 5800326751628949288, guid: 9d53f0be79e5c4630b98af19963953f3, type: 3}
+  gameSceneBuildIndex: 1
+  titleSceneBuildIndex: 0
+  maxPlayers: 16
+  minPlayersToStart: 2
+  matchSettings: {fileID: 11400000, guid: 383582072a84d4e02bb3f8c83d5a498d, type: 2}

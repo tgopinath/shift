@@ -32,9 +32,13 @@ crashlytics-build.properties
 *.aab
 *.unitypackage
 
-# Secrets — never commit (Photon App ID, PlayFab secret, Firebase config, signing)
-Assets/Photon/Fusion/Resources/PhotonAppSettings.asset
-Assets/Photon/Fusion/Resources/PhotonAppSettings.asset.meta
+# Photon Fusion SDK: licensed by Photon, not redistributed in this public repo.
+# Each developer imports it themselves (see README). This also keeps the
+# Photon App ID (Assets/Photon/Fusion/Resources/PhotonAppSettings.asset) out of git.
+/Assets/Photon/
+/Assets/Photon.meta
+
+# Secrets — never commit (PlayFab secret, Firebase config, signing)
 Assets/_Shift/Settings/Secrets/
 google-services.json
 GoogleService-Info.plist

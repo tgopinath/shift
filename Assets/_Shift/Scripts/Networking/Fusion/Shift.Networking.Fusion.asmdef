@@ -1,0 +1,14 @@
+{
+  "name": "Shift.Networking.Fusion",
+  "rootNamespace": "Shift.Networking.Fusion",
+  "references": ["Shift.Core","Shift.Match","Shift.Networking","Shift.Players","Shift.Movement","Shift.Disguise","Shift.SaveSystem","Shift.UI","Fusion.Unity"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": ["Fusion.Runtime.dll","Fusion.Common.dll","Fusion.Realtime.dll","Fusion.Sockets.dll","Fusion.Log.dll"],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

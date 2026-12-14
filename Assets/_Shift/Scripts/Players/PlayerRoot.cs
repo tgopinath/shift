@@ -46,6 +46,8 @@ namespace Shift.Players
         public PlayerInputData LastInput { get; private set; }
         public IPlayerLook Look => _look;
         public bool InputEnabled { get; set; } = true;
+        /// <summary>Offline the player steps itself each frame; online the network layer steps it per tick.</summary>
+        public bool StepInUpdate { get => stepInUpdate; set => stepInUpdate = value; }
 
         /// <summary>Raised for short player-facing messages ("No room to disguise here").</summary>
         public event Action<string> Feedback;
@@ -102,9 +104,14 @@ namespace Shift.Players
                 RequestedDisguise = raw.RequestedDisguise,
             };
             _edges.Update(input.Buttons);
-            LastInput = input;
+            StepWithInput(input, _edges, deltaTime);
+        }
 
-            for (int i = 0; i < _systems.Count; i++) _systems[i].Simulate(this, input, _edges, deltaTime);
+        /// <summary>Runs the systems with input that already carries camera angles (network ticks).</summary>
+        public void StepWithInput(in PlayerInputData input, in ButtonEdges edges, float deltaTime)
+        {
+            LastInput = input;
+            for (int i = 0; i < _systems.Count; i++) _systems[i].Simulate(this, input, edges, deltaTime);
         }
 
         public void Say(string message)

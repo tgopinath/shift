@@ -1,0 +1,366 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Fusion;
+using Fusion.Sockets;
+using Shift.Core;
+using Shift.Match;
+using Shift.Movement;
+using Shift.UI;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace Shift.Networking.Fusion
+{
+    /// <summary>
+    /// Photon Fusion implementation of <see cref="INetworkService"/> and <see cref="ILobbyService"/>,
+    /// in Host mode: the host's device is the state authority; the same code runs as a dedicated
+    /// server later (GameMode.Server). Created once at startup and kept across scenes.
+    /// </summary>
+    public sealed class FusionNetworkService : MonoBehaviour, INetworkService, ILobbyService, INetworkRunnerCallbacks
+    {
+        public static FusionNetworkService Instance { get; private set; }
+
+        private NetworkContent _content;
+        private NetworkRunner _runner;
+        private LocalInputCollector _collector;
+        private readonly Dictionary<PlayerRef, NetworkObject> _spawned = new Dictionary<PlayerRef, NetworkObject>();
+        private bool _sceneReady;
+        private bool _leaving;
+        private MatchRules _rules;
+
+        public NetworkStatus Status { get; private set; } = NetworkStatus.Offline;
+        public PeerRole Role { get; private set; } = PeerRole.None;
+        public string RoomCode { get; private set; }
+        public bool IsAuthority => _runner != null && _runner.IsServer;
+        public NetworkRunner Runner => _runner;
+        public LocalInputCollector Collector => _collector;
+
+        public event Action<NetworkStatus> StatusChanged;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void Bootstrap()
+        {
+            if (Instance != null) return;
+            var go = new GameObject("FusionNetworkService");
+            DontDestroyOnLoad(go);
+            go.AddComponent<FusionNetworkService>();
+        }
+
+        private void Awake()
+        {
+            Instance = this;
+            _content = Resources.Load<NetworkContent>(NetworkContent.ResourcePath);
+            _rules = _content != null && _content.matchSettings != null ? _content.matchSettings.ToRules() : new MatchRules();
+            Services.Register<INetworkService>(this);
+            Services.Register<ILobbyService>(this);
+            NetworkPlayer.LocalSpawned += OnLocalPlayerSpawned;
+        }
+
+        private void OnDestroy()
+        {
+            NetworkPlayer.LocalSpawned -= OnLocalPlayerSpawned;
+            if (Instance == this) Instance = null;
+        }
+
+        // ---------------- INetworkService ----------------
+
+        public Task<SessionResult> HostPrivateAsync(int maxPlayers)
+        {
+            string code = Networking.RoomCode.Generate();
+            return StartSession(GameMode.Host, Networking.RoomCode.ToSessionName(code), false, maxPlayers, code);
+        }
+
+        public Task<SessionResult> HostPublicAsync(int maxPlayers) =>
+            StartSession(GameMode.Host, "shift-pub-" + Guid.NewGuid().ToString("N").Substring(0, 10), true, maxPlayers, null);
+
+        public Task<SessionResult> JoinByCodeAsync(string code)
+        {
+            code = Networking.RoomCode.Normalize(code);
+            if (!Networking.RoomCode.IsValid(code))
+                return Task.FromResult(SessionResult.Failure("Room codes are 6 letters or numbers"));
+            return StartSession(GameMode.Client, Networking.RoomCode.ToSessionName(code), false, 0, code);
+        }
+
+        public Task<SessionResult> QuickMatchAsync(int maxPlayers) =>
+            StartSession(GameMode.AutoHostOrClient, null, true, maxPlayers, null);
+
+        /// <summary>Private room with a chosen code (automated tests).</summary>
+        public Task<SessionResult> HostPrivateWithCodeAsync(string code, int maxPlayers) =>
+            StartSession(GameMode.Host, Networking.RoomCode.ToSessionName(code), false, maxPlayers, code);
+
+        public async Task LeaveAsync()
+        {
+            if (_runner == null) { ReturnToTitle(); return; }
+            _leaving = true;
+            SetStatus(NetworkStatus.Disconnecting);
+            await _runner.Shutdown();
+            // OnShutdown cleans up and returns to the title screen.
+        }
+
+        private async Task<SessionResult> StartSession(GameMode mode, string sessionName, bool visible, int maxPlayers, string code)
+        {
+            if (_runner != null) return SessionResult.Failure("Already in a session");
+            if (_content == null || _content.playerPrefab == null)
+                return SessionResult.Failure("Network content missing. Run SHIFT ▸ Setup Project.");
+
+            _leaving = false;
+            _sceneReady = false;
+            _spawned.Clear();
+            SetStatus(NetworkStatus.Connecting);
+
+            var go = new GameObject("NetworkRunner");
+            DontDestroyOnLoad(go);
+            _runner = go.AddComponent<NetworkRunner>();
+            _runner.ProvideInput = true;
+            _collector = go.AddComponent<LocalInputCollector>();
+            var sceneManager = go.AddComponent<NetworkSceneManagerDefault>();
+            _runner.AddCallbacks(this);
+
+            var scene = new NetworkSceneInfo();
+            scene.AddSceneRef(SceneRef.FromIndex(_content.gameSceneBuildIndex), LoadSceneMode.Single, LocalPhysicsMode.None, true);
+
+            int max = Mathf.Clamp(maxPlayers <= 0 ? _content.maxPlayers : maxPlayers, 2, 30);
+            SessionMode.IsOnline = true;
+            var result = await _runner.StartGame(new StartGameArgs
+            {
+                GameMode = mode,
+                SessionName = sessionName,
+                PlayerCount = max,
+                IsVisible = visible,
+                IsOpen = true,
+                Scene = scene,
+                SceneManager = sceneManager,
+            });
+
+            if (!result.Ok)
+            {
+                string message = Describe(result.ShutdownReason, result.ErrorMessage);
+                CleanupRunner();
+                SetStatus(NetworkStatus.Failed);
+                SetStatus(NetworkStatus.Offline);
+                return SessionResult.Failure(message);
+            }
+
+            Role = _runner.IsServer ? PeerRole.Host : PeerRole.Client;
+            RoomCode = code;
+            SetStatus(NetworkStatus.InLobbySession);
+            return SessionResult.Success(code);
+        }
+
+        private static string Describe(ShutdownReason reason, string error)
+        {
+            switch (reason)
+            {
+                case ShutdownReason.GameNotFound: return "Room not found. Check the code.";
+                case ShutdownReason.GameIsFull: return "That room is full.";
+                case ShutdownReason.GameClosed: return "That room has already started.";
+                case ShutdownReason.InvalidAuthentication: return "Photon App ID is invalid.";
+                case ShutdownReason.MaxCcuReached: return "Server is busy. Try again soon.";
+                case ShutdownReason.PhotonCloudTimeout:
+                case ShutdownReason.ConnectionTimeout:
+                case ShutdownReason.OperationTimeout: return "Connection timed out. Check your internet.";
+                default: return string.IsNullOrEmpty(error) ? $"Couldn't connect ({reason})." : $"Couldn't connect ({reason}).";
+            }
+        }
+
+        private void SetStatus(NetworkStatus s)
+        {
+            if (Status == s) return;
+            Status = s;
+            StatusChanged?.Invoke(s);
+        }
+
+        private void CleanupRunner()
+        {
+            if (_runner != null) Destroy(_runner.gameObject);
+            _runner = null;
+            _collector = null;
+            _spawned.Clear();
+            Role = PeerRole.None;
+            RoomCode = null;
+            SessionMode.IsOnline = false;
+        }
+
+        private void ReturnToTitle()
+        {
+            int title = _content != null ? _content.titleSceneBuildIndex : 0;
+            if (SceneManager.GetActiveScene().buildIndex != title) SceneManager.LoadScene(title);
+        }
+
+        // ---------------- spawning ----------------
+
+        private void SpawnPlayer(NetworkRunner runner, PlayerRef player)
+        {
+            if (_spawned.ContainsKey(player)) return;
+            GetSpawnPose(_spawned.Count, out var pos, out var rot);
+            var obj = runner.Spawn(_content.playerPrefab, pos, rot, player);
+            runner.SetPlayerObject(player, obj);
+            _spawned[player] = obj;
+        }
+
+        /// <summary>Players line up in rows of four at the spawn point.</summary>
+        public static void GetSpawnPose(int index, out Vector3 position, out Quaternion rotation)
+        {
+            var spawn = GameObject.Find("SpawnPoint");
+            Vector3 origin = spawn != null ? spawn.transform.position : Vector3.zero;
+            rotation = spawn != null ? spawn.transform.rotation : Quaternion.identity;
+            int col = index % 4, row = index / 4;
+            position = origin + rotation * new Vector3((col - 1.5f) * 1.4f, 0.05f, -row * 1.6f);
+        }
+
+        private void OnLocalPlayerSpawned(NetworkPlayer player)
+        {
+            var hud = FindAnyObjectByType<GameHud>();
+            var cam = FindAnyObjectByType<ThirdPersonCamera>();
+            if (cam != null) cam.SetTarget(player.transform);
+            if (hud != null) hud.AttachPlayer(player.Root);
+            if (_collector != null) _collector.Bind(hud != null ? hud.Input : null, cam);
+        }
+
+        // ---------------- ILobbyService ----------------
+
+        public bool InSession => _runner != null && _runner.IsRunning;
+        public bool IsHost => _runner != null && _runner.IsServer;
+        public LobbyPhase Phase => SessionState.Instance != null ? SessionState.Instance.Phase : LobbyPhase.Lobby;
+        public int MaxPlayers => _runner != null && _runner.SessionInfo != null && _runner.SessionInfo.IsValid ? _runner.SessionInfo.MaxPlayers : (_content != null ? _content.maxPlayers : 16);
+
+        public bool LocalReady
+        {
+            get
+            {
+                foreach (var p in NetworkPlayer.All) if (p.IsLocal) return p.Ready;
+                return false;
+            }
+        }
+
+        public void GetPlayers(List<LobbyPlayer> into)
+        {
+            into.Clear();
+            foreach (var p in NetworkPlayer.All)
+            {
+                if (p == null || p.Object == null || !p.Object.IsValid) continue;
+                into.Add(new LobbyPlayer
+                {
+                    Id = p.PlayerId,
+                    Name = p.DisplayName.ToString(),
+                    Ready = p.Ready,
+                    Team = p.Team,
+                    IsLocal = p.IsLocal,
+                    IsHost = IsHostPlayer(p),
+                });
+            }
+        }
+
+        // The host is the first player in the room, so it has the lowest player ID.
+        private static bool IsHostPlayer(NetworkPlayer p)
+        {
+            int min = int.MaxValue;
+            foreach (var o in NetworkPlayer.All) if (o != null && o.Object != null && o.Object.IsValid) min = Mathf.Min(min, o.PlayerId);
+            return p.PlayerId == min;
+        }
+
+        public void SetLocalReady(bool ready)
+        {
+            foreach (var p in NetworkPlayer.All)
+                if (p.IsLocal) p.RPC_SetReady(ready);
+        }
+
+        public bool CanStart(out string reason)
+        {
+            if (!IsHost) { reason = "Only the host can start"; return false; }
+            int ready = 0, total = 0;
+            foreach (var p in NetworkPlayer.All) { total++; if (p.Ready) ready++; }
+            int min = _content != null ? _content.minPlayersToStart : 2;
+            return LobbyRules.CanStart(total, ready, min, out reason);
+        }
+
+        public void StartMatch()
+        {
+            if (!CanStart(out _) || SessionState.Instance == null) return;
+            SessionState.Instance.HostAssignTeams(NetworkPlayer.All, _rules);
+        }
+
+        public void ReturnToLobby()
+        {
+            if (!IsHost || SessionState.Instance == null) return;
+            SessionState.Instance.HostReturnToLobby(NetworkPlayer.All);
+        }
+
+        // ---------------- INetworkRunnerCallbacks ----------------
+
+        public void OnPlayerJoined(NetworkRunner runner, PlayerRef player)
+        {
+            if (runner.IsServer && _sceneReady) SpawnPlayer(runner, player);
+        }
+
+        public void OnPlayerLeft(NetworkRunner runner, PlayerRef player)
+        {
+            if (!runner.IsServer) return;
+            if (_spawned.TryGetValue(player, out var obj))
+            {
+                if (obj != null) runner.Despawn(obj);
+                _spawned.Remove(player);
+            }
+        }
+
+        public void OnSceneLoadDone(NetworkRunner runner)
+        {
+            if (!runner.IsServer) return;
+            _sceneReady = true;
+            if (SessionState.Instance == null && _content.sessionPrefab != null)
+            {
+                var obj = runner.Spawn(_content.sessionPrefab);
+                var state = obj.GetComponent<SessionState>();
+                state.RoomCode = RoomCode ?? string.Empty;
+            }
+            foreach (var p in runner.ActivePlayers) SpawnPlayer(runner, p);
+        }
+
+        public void OnInput(NetworkRunner runner, NetworkInput input)
+        {
+            if (_collector != null) _collector.Provide(input);
+        }
+
+        public void OnShutdown(NetworkRunner runner, ShutdownReason shutdownReason)
+        {
+            bool planned = _leaving;
+            CleanupRunner();
+            SetStatus(NetworkStatus.Offline);
+            if (!planned)
+            {
+                SessionMode.LastDisconnectMessage = shutdownReason == ShutdownReason.Ok
+                    ? "The session ended."
+                    : shutdownReason == ShutdownReason.DisconnectedByPluginLogic || shutdownReason == ShutdownReason.HostMigration
+                        ? "The host left the room."
+                        : $"Disconnected ({shutdownReason}).";
+            }
+            _leaving = false;
+            ReturnToTitle();
+        }
+
+        public void OnDisconnectedFromServer(NetworkRunner runner, NetDisconnectReason reason)
+        {
+            SessionMode.LastDisconnectMessage = "Lost connection to the host.";
+        }
+
+        public void OnConnectedToServer(NetworkRunner runner) { }
+        public void OnConnectFailed(NetworkRunner runner, NetAddress remoteAddress, NetConnectFailedReason reason)
+        {
+            SessionMode.LastDisconnectMessage = $"Couldn't reach the host ({reason}).";
+        }
+        public void OnConnectRequest(NetworkRunner runner, NetworkRunnerCallbackArgs.ConnectRequest request, byte[] token) { }
+        public void OnInputMissing(NetworkRunner runner, PlayerRef player, NetworkInput input) { }
+        public void OnObjectExitAOI(NetworkRunner runner, NetworkObject obj, PlayerRef player) { }
+        public void OnObjectEnterAOI(NetworkRunner runner, NetworkObject obj, PlayerRef player) { }
+#pragma warning disable CS0618 // still part of INetworkRunnerCallbacks in 2.1
+        public void OnUserSimulationMessage(NetworkRunner runner, SimulationMessagePtr message) { }
+#pragma warning restore CS0618
+        public void OnReliableDataReceived(NetworkRunner runner, PlayerRef player, ReliableKey key, ReadOnlySpan<byte> data) { }
+        public void OnReliableDataProgress(NetworkRunner runner, PlayerRef player, ReliableKey key, float progress) { }
+        public void OnSessionListUpdated(NetworkRunner runner, List<SessionInfo> sessionList) { }
+        public void OnCustomAuthenticationResponse(NetworkRunner runner, Dictionary<string, object> data) { }
+        public void OnHostMigration(NetworkRunner runner, HostMigrationToken hostMigrationToken) { }
+        public void OnSceneLoadStart(NetworkRunner runner) { _sceneReady = false; }
+    }
+}

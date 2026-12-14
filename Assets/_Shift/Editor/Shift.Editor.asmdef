@@ -14,15 +14,24 @@
     "UnityEngine.UI",
     "Unity.InputSystem",
     "Unity.RenderPipelines.Universal.Runtime",
-    "Unity.AI.Navigation"
+    "Unity.AI.Navigation",
+    "Shift.Networking",
+    "Shift.Networking.Fusion",
+    "Fusion.Unity"
   ],
   "includePlatforms": [
     "Editor"
   ],
   "excludePlatforms": [],
   "allowUnsafeCode": false,
-  "overrideReferences": false,
-  "precompiledReferences": [],
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "Fusion.Runtime.dll",
+    "Fusion.Common.dll",
+    "Fusion.Realtime.dll",
+    "Fusion.Sockets.dll",
+    "Fusion.Log.dll"
+  ],
   "autoReferenced": false,
   "defineConstraints": [],
   "versionDefines": [],

@@ -40,6 +40,15 @@ namespace Shift.Disguise
         /// <summary>Tick of the last successful change, for the "recent transformation" detection cue.</summary>
         public int LastChangeTick { get; private set; } = int.MinValue / 2;
 
+        /// <summary>
+        /// Online: visuals and effects are driven from rendered network state (ApplyPresentation),
+        /// not from the simulation, so resimulated ticks don't replay puffs and sounds.
+        /// </summary>
+        public bool PresentationDriven { get; set; }
+        /// <summary>Off during network resimulation so failures aren't announced twice.</summary>
+        public bool FeedbackEnabled { get; set; } = true;
+        public int CooldownReadyTick => _cooldown.ReadyTick;
+
         public event Action<byte> Changed;
         public event Action<PlacementResult> Failed;
 
@@ -90,12 +99,8 @@ namespace Shift.Disguise
             if (result != PlacementResult.Ok) return Fail(result);
 
             CurrentId = id;
-            MovementMath.CapsuleForBox(def.size, out float r, out float h);
-            _motor.SetBodyShape(r, h);
-            _motor.SpeedMultiplier = def.moveSpeedMultiplier;
-            _motor.CanJump = def.canJump;
-            _motor.FaceMoveDirection = false;
-            ShowVisual(def);
+            ApplyBody(def);
+            if (!PresentationDriven) ShowVisual(def);
             Committed();
             return PlacementResult.Ok;
         }
@@ -118,11 +123,8 @@ namespace Shift.Disguise
             if (result != PlacementResult.Ok) return Fail(result);
 
             CurrentId = 0;
-            _motor.ResetBodyShape();
-            _motor.SpeedMultiplier = 1f;
-            _motor.CanJump = true;
-            _motor.FaceMoveDirection = true;
-            ShowVisual(null);
+            ApplyBody(null);
+            if (!PresentationDriven) ShowVisual(null);
             Committed();
             return PlacementResult.Ok;
         }
@@ -138,7 +140,7 @@ namespace Shift.Disguise
                 return false;
             }
             transform.rotation = rot;
-            ProceduralSfx.PlayAt(ProceduralSfx.Click, transform.position, 0.5f);
+            if (FeedbackEnabled) ProceduralSfx.PlayAt(ProceduralSfx.Click, transform.position, 0.5f);
             return true;
         }
 
@@ -161,17 +163,63 @@ namespace Shift.Disguise
         {
             _cooldown.ReadyTick = Tick + CooldownTicks;
             LastChangeTick = Tick;
-            PlayEffect();
-            ControlSettings.Buzz();
+            if (!PresentationDriven)
+            {
+                PlayEffect();
+                ControlSettings.Buzz();
+            }
             Changed?.Invoke(CurrentId);
         }
 
         private PlacementResult Fail(PlacementResult r)
         {
-            ProceduralSfx.PlayAt(ProceduralSfx.Error, transform.position, 0.35f);
-            _player?.Say(DisguisePlacement.Message(r));
+            if (FeedbackEnabled)
+            {
+                ProceduralSfx.PlayAt(ProceduralSfx.Error, transform.position, 0.35f);
+                _player?.Say(DisguisePlacement.Message(r));
+            }
             Failed?.Invoke(r);
             return r;
+        }
+
+        /// <summary>Body shape, speed and facing rule for a disguise (null = human). No checks, no effects.</summary>
+        private void ApplyBody(DisguiseDefinition def)
+        {
+            if (def == null)
+            {
+                _motor.ResetBodyShape();
+                _motor.SpeedMultiplier = 1f;
+                _motor.CanJump = true;
+                _motor.FaceMoveDirection = true;
+                return;
+            }
+            MovementMath.CapsuleForBox(def.size, out float r, out float h);
+            _motor.SetBodyShape(r, h);
+            _motor.SpeedMultiplier = def.moveSpeedMultiplier;
+            _motor.CanJump = def.canJump;
+            _motor.FaceMoveDirection = false;
+        }
+
+        /// <summary>
+        /// Loads authoritative state (from the network) before a simulation step. Changes the body
+        /// immediately when the ID differs; visuals follow in <see cref="ApplyPresentation"/>.
+        /// </summary>
+        public void SetState(byte id, int cooldownReadyTick)
+        {
+            _cooldown.ReadyTick = cooldownReadyTick;
+            if (id == CurrentId) return;
+            CurrentId = id;
+            ApplyBody(catalog != null ? catalog.Get(id) : null);
+        }
+
+        /// <summary>Shows the disguise for a rendered state; plays the swap effect when asked (a real change, not the first frame).</summary>
+        public void ApplyPresentation(byte id, bool playEffect, bool localPlayer)
+        {
+            var def = catalog != null ? catalog.Get(id) : null;
+            ShowVisual(def);
+            if (!playEffect) return;
+            PlayEffect();
+            if (localPlayer) ControlSettings.Buzz();
         }
 
         private void ShowVisual(DisguiseDefinition def)

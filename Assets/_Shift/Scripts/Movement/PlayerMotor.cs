@@ -16,8 +16,7 @@ namespace Shift.Movement
         private CharacterController _cc;
         private Vector3 _horizontalVelocity;
         private float _verticalVelocity;
-        private float _lastGroundedTime = -10f;
-        private float _time;
+        private float _timeSinceGrounded = 10f;
 
         public int Order => 100;
         public MovementSettings Settings => settings;
@@ -46,11 +45,10 @@ namespace Shift.Movement
 
         public void Simulate(PlayerRoot player, in PlayerInputData input, in ButtonEdges edges, float dt)
         {
-            _time += dt;
             JumpedThisStep = false;
 
             bool grounded = _cc.isGrounded;
-            if (grounded) _lastGroundedTime = _time;
+            _timeSinceGrounded = grounded ? 0f : _timeSinceGrounded + dt;
 
             // Horizontal
             Vector3 wish = MovementMath.WorldDirection(input.Move, input.Yaw);
@@ -60,11 +58,11 @@ namespace Shift.Movement
 
             // Vertical
             if (grounded && _verticalVelocity < 0f) _verticalVelocity = -2f; // keep contact on slopes and steps
-            bool canCoyote = _time - _lastGroundedTime <= settings.coyoteTime;
+            bool canCoyote = _timeSinceGrounded <= settings.coyoteTime;
             if (CanJump && edges.WasPressed(PlayerButtons.Jump) && canCoyote && _verticalVelocity <= 0.01f)
             {
                 _verticalVelocity = MovementMath.JumpVelocity(settings.jumpHeight, settings.gravity);
-                _lastGroundedTime = -10f;
+                _timeSinceGrounded = 10f;
                 JumpedThisStep = true;
             }
             _verticalVelocity = Mathf.Max(_verticalVelocity - settings.gravity * dt, -settings.maxFallSpeed);
@@ -82,6 +80,28 @@ namespace Shift.Movement
                 var face = Quaternion.LookRotation(new Vector3(wish.x, 0f, wish.z));
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, face, settings.turnSpeedDegrees * dt);
             }
+        }
+
+        /// <summary>Everything the motor carries between steps, so the network layer can roll it back for prediction.</summary>
+        public struct State
+        {
+            public Vector3 HorizontalVelocity;
+            public float VerticalVelocity;
+            public float TimeSinceGrounded;
+        }
+
+        public State GetState() => new State
+        {
+            HorizontalVelocity = _horizontalVelocity,
+            VerticalVelocity = _verticalVelocity,
+            TimeSinceGrounded = _timeSinceGrounded,
+        };
+
+        public void SetState(in State s)
+        {
+            _horizontalVelocity = s.HorizontalVelocity;
+            _verticalVelocity = s.VerticalVelocity;
+            _timeSinceGrounded = s.TimeSinceGrounded;
         }
 
         public void SetBodyShape(float radius, float height)

@@ -20,8 +20,8 @@ namespace Shift.Editor
         public const string Root = "Assets/_Shift";
         public const string BootstrapScene = Root + "/Scenes/Bootstrap/Bootstrap.unity";
         public const string MatchSettingsPath = Root + "/ScriptableObjects/MatchSettings/DefaultMatchSettings.asset";
-        public const string Version = "0.2.0";
-        public const int VersionCode = 2;
+        public const string Version = "0.3.0";
+        public const int VersionCode = 3;
 
         [MenuItem("SHIFT/Setup Project")]
         public static void SetupAll()
@@ -31,6 +31,7 @@ namespace Shift.Editor
             ContentBuilder.EnsureLayers();
             CreateBootstrapScene();
             ContentBuilder.BuildAll();
+            NetworkContentBuilder.BuildAll();
             ApplyBuildScenes();
             AssetDatabase.SaveAssets();
             Debug.Log("[SHIFT] Project setup complete.");

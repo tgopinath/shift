@@ -1,13 +1,14 @@
 # Testing
 
-Last run: 2026-12-14 (Phase 2), Unity 6000.6.12f1, batch mode on macOS (M1 Pro).
+Last run: 2026-12-14 (Phase 3), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
 
 ## Automated
 
 | Suite | Result | Command |
 |---|---|---|
-| Edit mode | **56 / 56 passed** | `Tools/unity.sh test` |
-| Play mode | **16 / 16 passed** | `Tools/unity.sh playtest` |
+| Edit mode | **60 / 60 passed** | `Tools/unity.sh test` |
+| Play mode | **17 / 17 passed** (includes the live Photon check) | `Tools/unity.sh playtest` |
+| Two-instance network test | **PASS** | `Tools/net-test.sh` (builds a Mac player, runs host + client) |
 
 Edit-mode coverage:
 - **Team allocation**: seeker counts for 0–30 players incl. the brief's 10/16/20/30 examples; always one hider; least-recent seekers picked first; deterministic per seed; rotates across seeds.
@@ -27,12 +28,29 @@ Play mode (real scenes, scripted input):
 - **HUD**: jump/disguise buttons and a 10-button selector exist; the menu pauses and resumes; a selector request reaches the disguise system through the real input path.
 - Screenshot capture (`HudScreenshotTests`) renders the HUD at 16:9 and 20:9 into `Logs/shots/`.
 
+Phase 3 edit-mode: lobby start rule (minimum players, everyone ready), name sanitising, deterministic button edges from networked state, room-code session names.
+
+Live Photon (`FusionConnectionTests`, category `Network`): Host mode creates a Photon Cloud session (region `in`, WebSocketSecure fallback on this network).
+
+### Two-instance network test (`Tools/net-test.sh`)
+Two copies of the macOS build, run headless on one Mac, both connected through Photon Cloud (region `in`):
+
+| Step | Host saw | Client saw |
+|---|---|---|
+| Host creates private room `T8THDD`; client joins by code | 2 players in the room | joined, own player + host visible |
+| Client walks forward 2 s | client moved **5.08 m** | moved 5.08 m (predicted) |
+| Client becomes a barrel | client disguise **1** | disguise 1 |
+| Both ready; host starts | can start: true; teams host=Seeker, client=Hider | teams me=Hider, host=Seeker (**both agree**) |
+| Client quits | its player removed (2 → 1) | n/a |
+
+Run on 2026-12-14. Teams differ between runs because the seed comes from the tick.
+
 ## Builds
 
 | Build | Result |
 |---|---|
-| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.2.0-dev.apk`, 42 MB, versionCode 2. Checked with `aapt`: `com.baniantreee.shift`, minSdk 26, target/compile 36, `arm64-v8a` only |
-| macOS standalone | ⬜ Not run |
+| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.3.0-dev.apk`, 47 MB, versionCode 3. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
+| macOS standalone | ✅ Built and used by the two-instance test |
 
 ## Verified vs unverified
 
@@ -44,10 +62,15 @@ Play mode (real scenes, scripted input):
 | Touch input on a real screen (multi-touch joystick + look) | ⬜ **Unverified**: needs a phone |
 | Frame rate on Android | ⬜ **Unverified**: needs a phone (the Editor-test fps numbers are not representative) |
 | APK installs and runs on a phone | ⬜ **Unverified**: no device connected |
-| Photon connection | ⬜ Not implemented (blocked) |
+| Photon connection, private room by code, spawn, movement + disguise sync, ready, team assignment, leave handling | ✅ Verified by the two-instance test (Mac ↔ Mac) |
+| Quick match (`AutoHostOrClient`) and host public room | ⬜ **Unverified**: code path exists, not exercised by a test yet |
+| Online lobby panel and title screen online buttons | ⬜ **Unverified visually**: logic covered by the net test's service calls, UI not screenshotted online |
+| Phone ↔ phone / phone ↔ Mac play | ⬜ **Unverified**: needs devices |
+| Host leaving mid-session (clients return to title) | ⬜ **Unverified**: code path exists, not exercised |
 | Everything in Phases 2–7 | ⬜ Not implemented |
 
 ## Manual multiplayer checklist (from Phase 3)
+- [x] Host private room on one instance, join by code from another (automated, Mac ↔ Mac)
 - [ ] Host private room on Mac build, join by code from phone
 - [ ] 4 instances in one lobby, ready states sync
 - [ ] Host starts → all reach Hiding at the same tick

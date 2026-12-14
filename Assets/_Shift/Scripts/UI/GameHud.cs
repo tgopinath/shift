@@ -1,5 +1,8 @@
 using System.Collections.Generic;
+using Shift.Core;
 using Shift.Disguise;
+using Shift.Match;
+using Shift.Networking;
 using Shift.Movement;
 using Shift.Players;
 using Shift.SaveSystem;
@@ -32,6 +35,13 @@ namespace Shift.UI
         private float _toastUntil;
         private byte _aimedId;
         private float _smoothedDt = 1f / 60f;
+        private ILobbyService _lobby;
+        private GameObject _lobbyPanel;
+        private Text _lobbyTitle, _lobbyList, _lobbyStatus, _readyLabel;
+        private Button _readyButton, _startButton, _backButton;
+        private float _nextLobbyRefresh;
+        private LobbyPhase _lastPhase;
+        private readonly List<LobbyPlayer> _lobbyPlayers = new List<LobbyPlayer>();
 
         public bool SelectorOpen => _selector != null && _selector.activeSelf;
         public bool MenuOpen => _menu != null && _menu.activeSelf;
@@ -47,12 +57,28 @@ namespace Shift.UI
 
         private void Start()
         {
+            if (SessionMode.IsOnline)
+            {
+                // The network layer attaches the local player when it spawns.
+                Services.TryGet(out _lobby);
+                BuildLobbyPanel();
+                return;
+            }
             if (player == null) player = FindAnyObjectByType<PlayerRoot>();
+            if (player != null) AttachPlayer(player);
+        }
+
+        /// <summary>Binds the HUD to a player (offline at start, online when the local player spawns).</summary>
+        public void AttachPlayer(PlayerRoot p)
+        {
+            if (player != null) player.Feedback -= ShowToast;
+            player = p;
             if (player == null) return;
-            player.SetInputSource(_input);
+            if (!SessionMode.IsOnline) player.SetInputSource(_input);
             player.Feedback += ShowToast;
             _disguise = player.GetComponent<DisguiseController>();
             _interactor = player.GetComponent<Interactor>();
+            if (_selector != null) Destroy(_selector);
             BuildSelector();
         }
 
@@ -177,7 +203,7 @@ namespace Shift.UI
             var panel = UiFactory.Rect("Panel", dim, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 820));
             UiFactory.Image(panel, UiTheme.NavyPanel, UiSprites.Rounded);
             var titleRt = UiFactory.Rect("Title", panel, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -30), new Vector2(800, 90));
-            UiFactory.Label(titleRt, "Paused", UiTheme.FontTitle, UiTheme.Amber);
+            UiFactory.Label(titleRt, SessionMode.IsOnline ? "Menu" : "Paused", UiTheme.FontTitle, UiTheme.Amber);
 
             UiFactory.MenuButton("Resume", panel, new Vector2(0, 220), new Vector2(600, 100), "Resume", () => SetMenu(false), UiTheme.Orange);
 
@@ -203,7 +229,7 @@ namespace Shift.UI
             }, UiTheme.Purple);
             vibrate.GetComponentInChildren<Text>().text = VibrationText();
 
-            UiFactory.MenuButton("Leave", panel, new Vector2(0, -300), new Vector2(600, 100), "Leave to title", Leave, new Color(0.55f, 0.18f, 0.3f));
+            UiFactory.MenuButton("Leave", panel, new Vector2(0, -300), new Vector2(600, 100), SessionMode.IsOnline ? "Leave room" : "Leave to title", Leave, new Color(0.55f, 0.18f, 0.3f));
             return dim;
         }
 
@@ -242,7 +268,99 @@ namespace Shift.UI
                 _interactProgress.fillAmount = _interactor.HoldProgress01;
             }
 
+            if (_interactor != null && !_interactor.enabled)
+            {
+                _interactButton.gameObject.SetActive(false);
+                _interactPrompt.text = string.Empty;
+            }
+
             if (SelectorOpen) RefreshCopyButton();
+            if (_lobbyPanel != null && Time.unscaledTime >= _nextLobbyRefresh) RefreshLobby();
+        }
+
+        // ---------- online lobby ----------
+
+        private void BuildLobbyPanel()
+        {
+            var safe = transform.Find("HudCanvas/SafeArea");
+            var panel = UiFactory.Rect("LobbyPanel", safe, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(170, -30), new Vector2(560, 640));
+            UiFactory.Image(panel, UiTheme.NavyPanel, UiSprites.Rounded);
+            var titleRt = UiFactory.Rect("Title", panel, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -16), new Vector2(520, 70));
+            _lobbyTitle = UiFactory.Label(titleRt, "Room", 44, UiTheme.Amber);
+            var listRt = UiFactory.Rect("Players", panel, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -96), new Vector2(500, 300));
+            _lobbyList = UiFactory.Label(listRt, "", 30, UiTheme.Text, TextAnchor.UpperLeft, FontStyle.Normal);
+            _lobbyList.supportRichText = true;
+            var statusRt = UiFactory.Rect("Status", panel, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 196), new Vector2(520, 50));
+            _lobbyStatus = UiFactory.Label(statusRt, "", 26, UiTheme.TextDim, TextAnchor.MiddleCenter, FontStyle.Normal);
+
+            _readyButton = UiFactory.MenuButton("Ready", panel, Vector2.zero, new Vector2(240, 90), "Ready", ToggleReady, UiTheme.Purple);
+            Anchor(_readyButton, new Vector2(-130, 90));
+            _readyLabel = _readyButton.GetComponentInChildren<Text>();
+            _startButton = UiFactory.MenuButton("Start", panel, Vector2.zero, new Vector2(240, 90), "Start", () => _lobby?.StartMatch(), UiTheme.Orange);
+            Anchor(_startButton, new Vector2(130, 90));
+            _backButton = UiFactory.MenuButton("BackToLobby", panel, Vector2.zero, new Vector2(500, 90), "Back to lobby", () => _lobby?.ReturnToLobby(), UiTheme.Purple);
+            Anchor(_backButton, new Vector2(0, 90));
+            _lobbyPanel = panel.gameObject;
+            RefreshLobby();
+        }
+
+        private static void Anchor(Button b, Vector2 posFromBottom)
+        {
+            var rt = (RectTransform)b.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0f);
+            rt.anchoredPosition = posFromBottom;
+        }
+
+        private void ToggleReady()
+        {
+            if (_lobby == null) return;
+            _lobby.SetLocalReady(!_lobby.LocalReady);
+            _nextLobbyRefresh = 0f;
+        }
+
+        private void RefreshLobby()
+        {
+            _nextLobbyRefresh = Time.unscaledTime + 0.25f;
+            if (_lobby == null || !_lobby.InSession) { _lobbyStatus.text = "Connecting…"; return; }
+
+            _lobby.GetPlayers(_lobbyPlayers);
+            var phase = _lobby.Phase;
+            _lobbyTitle.text = string.IsNullOrEmpty(_lobby.RoomCode) ? "Public match" : "Room  " + _lobby.RoomCode;
+
+            var sb = new System.Text.StringBuilder();
+            foreach (var p in _lobbyPlayers)
+            {
+                string mark = phase == LobbyPhase.TeamsAssigned
+                    ? (p.Team == Team.Seeker ? "<color=#FF7A3D>SEEKER</color>" : "<color=#7FE3B0>HIDER</color>")
+                    : (p.Ready ? "<color=#7FE3B0>ready</color>" : "<color=#9A93B8>…</color>");
+                string who = p.Name + (p.IsLocal ? " (you)" : "") + (p.IsHost ? " ★" : "");
+                sb.Append(who).Append("   ").Append(mark).Append('\n');
+            }
+            _lobbyList.text = sb.ToString();
+
+            bool lobby = phase == LobbyPhase.Lobby;
+            _readyButton.gameObject.SetActive(lobby);
+            _readyLabel.text = _lobby.LocalReady ? "Not ready" : "Ready";
+            _startButton.gameObject.SetActive(lobby && _lobby.IsHost);
+            _backButton.gameObject.SetActive(!lobby && _lobby.IsHost);
+            if (lobby)
+            {
+                bool can = _lobby.CanStart(out var reason);
+                _startButton.interactable = can;
+                _lobbyStatus.text = _lobby.IsHost ? (can ? "Everyone's ready. Start when you like." : reason) : "Waiting for the host to start";
+                if (!_lobby.IsHost) ((RectTransform)_readyButton.transform).anchoredPosition = new Vector2(0, 90);
+            }
+            else
+            {
+                _lobbyStatus.text = _lobby.IsHost ? "Teams are set (match rules arrive in Phase 4)" : "Teams are set";
+            }
+
+            if (phase != _lastPhase && phase == LobbyPhase.TeamsAssigned)
+            {
+                foreach (var p in _lobbyPlayers)
+                    if (p.IsLocal) ShowToast(p.Team == Team.Seeker ? "You are a SEEKER" : "You are a HIDER");
+            }
+            _lastPhase = phase;
         }
 
         private void OnDisguisePressed()
@@ -278,9 +396,12 @@ namespace Shift.UI
         {
             _menu.SetActive(open);
             if (open) SetSelector(false);
-            // Offline prototype pauses; online matches will keep running (Phase 3).
-            Time.timeScale = open ? 0f : 1f;
-            if (player != null) player.InputEnabled = !open;
+            if (!SessionMode.IsOnline)
+            {
+                // Offline the game pauses; online the match keeps running for everyone else.
+                Time.timeScale = open ? 0f : 1f;
+                if (player != null) player.InputEnabled = !open;
+            }
             if (!open) ControlSettings.Save();
         }
 
@@ -295,6 +416,11 @@ namespace Shift.UI
         {
             Time.timeScale = 1f;
             ControlSettings.Save();
+            if (SessionMode.IsOnline && Services.TryGet<INetworkService>(out var net))
+            {
+                _ = net.LeaveAsync(); // the network layer returns to the title screen
+                return;
+            }
             SceneManager.LoadScene(titleScene);
         }
     }

@@ -8,7 +8,7 @@ A 3D multiplayer prop-hunt game for Android: hiders disguise themselves as objec
 - Multiplayer: Photon Fusion 2.1, **Host Mode**. One player's device is the authority; the same code runs on a dedicated server later.
 - Target: Android 8.0+ (API 26), ARM64, IL2CPP
 
-Current state: **Phase 2 (single-player prototype, v0.2.0)**. Walk the greybox Night Bazaar, disguise as 10 props, open doors and light shrines. No multiplayer yet. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+Current state: **Phase 3 (multiplayer foundation, v0.3.0)**. Create a private room or quick match, join with a 6-character code, run around the greybox Night Bazaar together with synced movement and disguises, ready up, and get teams assigned. There's no match timer or capture yet (Phase 4). Offline, you can still disguise as 10 props, open doors and light shrines. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 ## Controls
 
@@ -28,7 +28,11 @@ Current state: **Phase 2 (single-player prototype, v0.2.0)**. Walk the greybox N
 1. Install **Unity Hub** and editor **6000.6.12f1** with the **Android Build Support** module (it includes OpenJDK, SDK and NDK).
 2. Install **Git LFS**, then run `git lfs install` once.
 3. Clone and open the folder in Unity Hub (Add ▸ Add project from disk).
-4. Photon (from milestone 1.2): import the Fusion 2.1 SDK package and paste your **Fusion App ID** into `Assets/Photon/Fusion/Resources/PhotonAppSettings.asset`. That file is git-ignored; never commit it.
+4. **Photon Fusion (required)**: the SDK isn't in this repo (Photon licence, and the folder holds the App ID).
+   - Download **Fusion SDK 2.1.4 Stable** from Photon's SDK download page and import it (Assets ▸ Import Package ▸ Custom Package, or `Unity -batchmode -quit -projectPath . -importPackage <file>`).
+   - Create a Fusion 2 app at dashboard.photonengine.com and paste its App ID into **AppIdFusion** in `Assets/Photon/Fusion/Resources/PhotonAppSettings.asset`.
+   - Set **FixedRegion** to `in` (or your nearest region) to skip region pinging on networks that block UDP.
+   - `Assets/Photon/` is git-ignored; never commit it.
 5. Menu **SHIFT ▸ Setup Project** re-applies player settings and regenerates layers, the 10 disguise props, the player prefab, the Bootstrap scene and the Night Bazaar greybox (with NavMesh). Generated assets are overwritten in place.
 
 ## Command line
@@ -39,6 +43,7 @@ Tools/unity.sh test      # edit-mode tests   -> Logs/tests.xml
 Tools/unity.sh playtest  # play-mode tests   -> Logs/playtests.xml
 Tools/unity.sh apk       # Builds/Android/SHIFT-<version>-dev.apk
 Tools/unity.sh shots     # map review renders -> Logs/shots/*.png
+Tools/net-test.sh        # build a Mac player, run host + client through Photon, check both (≈10 min with build; add --no-build to reuse)
 Tools/unity.sh mac       # Builds/Mac/SHIFT.app, a second player for local multiplayer tests
 ```
 
@@ -47,7 +52,7 @@ Close the Unity Editor before running these; batch mode can't open a project the
 Install on a phone (USB debugging on):
 
 ```bash
-~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.2.0-dev.apk
+~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.3.0-dev.apk
 ```
 
 ## Project layout
@@ -56,7 +61,8 @@ Install on a phone (USB debugging on):
 Assets/_Shift/
   Scripts/Core         Shift.Core        seeded random, tick cooldowns, service registry
   Scripts/Match        Shift.Match       match rules (pure C#) + MatchSettings asset
-  Scripts/Networking   Shift.Networking  INetworkService, room codes, offline service
+  Scripts/Networking   Shift.Networking  INetworkService, ILobbyService, room codes, offline service
+  Scripts/Networking/Fusion  Shift.Networking.Fusion  Photon Fusion: service, NetworkPlayer, SessionState (woven)
   Scripts/Players      Shift.Players     input model, PlayerRoot, interactions
   Scripts/Movement     Shift.Movement    PlayerMotor, ThirdPersonCamera
   Scripts/Disguise     Shift.Disguise    disguise data, placement checks, DisguiseController

@@ -378,6 +378,7 @@ namespace Shift.Editor
 
             var player = (GameObject)PrefabUtility.InstantiatePrefab(playerPrefab);
             player.transform.SetPositionAndRotation(spawn.position, spawn.rotation);
+            player.AddComponent<OfflineOnly>(); // online sessions spawn networked players instead
 
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var cam = camGo.AddComponent<Camera>();

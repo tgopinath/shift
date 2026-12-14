@@ -116,5 +116,39 @@ Lobby and loading belong to the session layer. `MatchPhaseMachine` covers Hiding
 ## Session API
 `INetworkService`: `HostPrivateAsync`, `HostPublicAsync`, `JoinByCodeAsync`, `QuickMatchAsync`, `LeaveAsync`, with `Status`, `Role` and `IsAuthority`. Private rooms use 6-character `RoomCode`s with no look-alike characters, mapped to Photon session names `shift-<CODE>`.
 
+## Networking (Phase 3, Fusion Host Mode)
+
+```mermaid
+sequenceDiagram
+  participant C as Client device
+  participant P as Photon Cloud
+  participant H as Host device (state authority)
+  H->>P: StartGame(Host, "shift-CODE", hidden)
+  C->>P: StartGame(Client, "shift-CODE")
+  P-->>H: OnPlayerJoined(client)
+  H->>H: Spawn NetworkPlayer (input authority = client)
+  loop every tick
+    C->>H: NetInput (move, yaw/pitch, buttons, requested disguise)
+    C->>C: predict own player (same PlayerRoot systems)
+    H->>H: simulate all players from their input
+    H-->>C: state (transform, motor, disguise ID, team, ready)
+  end
+  C->>H: RPC_SetReady / RPC_SetName
+  H->>H: StartMatch → TeamAllocator → Team per player
+```
+
+| Networked on | Property | Written by |
+|---|---|---|
+| `NetworkPlayer` | transform (via `NetworkCharacterController`) | host sim, predicted by owner |
+| | motor velocity, grounded timer, previous buttons | host sim (rollback state) |
+| | `DisguiseId`, disguise cooldown tick | host sim after placement validation |
+| | `DisplayName`, `Ready` | host, from the owner's RPCs |
+| | `Team`, `TimesSeeker` | host (`SessionState.HostAssignTeams`) |
+| `SessionState` | `Phase`, `TeamSeed`, `RoomCode` | host |
+
+- Only `Shift.Networking.Fusion` references Photon. UI and gameplay talk to `INetworkService` / `ILobbyService`.
+- Effects are presentation: `NetworkPlayer.Render` compares the rendered disguise ID with the last one shown and plays the puff and sound once. Simulation never plays effects online, so rollback can't double them.
+- Clients can't change their team, outcome or ready state directly. Ready and name go through RPCs that the host validates.
+
 ## Shared vs Host mode
 Host Mode was chosen (2026-12-14) because Photon documents Shared → Server as a near-rewrite, and Shared Mode gives every client authority over its own player, which breaks hidden-identity and anti-cheat goals. Host Mode code runs unchanged as `GameMode.Server` on a dedicated server. In the MVP, if the host disconnects the match ends and players return to the menu.
