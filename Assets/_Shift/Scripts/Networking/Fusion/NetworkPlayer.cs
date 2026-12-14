@@ -516,11 +516,18 @@ namespace Shift.Networking.Fusion
         {
             var perf = new Shift.Economy.MatchPerformance { Team = team, Won = won, Captured = captured, Escaped = escaped, Captures = captures, Objectives = objectives };
             var reward = new Shift.Economy.Reward { Xp = xp, Coins = coins };
-            int ups = -1;
-            if (Services.TryGet<Shift.Economy.IProgressionService>(out var prog)) ups = prog.ApplyGrant(matchId, perf, reward);
             LastReward = reward;
-            LastRewardLevelUps = Mathf.Max(0, ups);
             RewardsReceived++;
+            int ups = -1;
+            try
+            {
+                if (Services.TryGet<Shift.Economy.IProgressionService>(out var prog)) ups = prog.ApplyGrant(matchId, perf, reward);
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning($"[SHIFT] Reward received but not stored: {e.Message}");
+            }
+            LastRewardLevelUps = Mathf.Max(0, ups);
 
             // Everyone in this match goes on the local leaderboard (informational).
             var board = Shift.Economy.LocalLeaderboard.Load();

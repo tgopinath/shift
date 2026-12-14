@@ -20,6 +20,7 @@ namespace Shift.Networking.Fusion
     public sealed class AutoTestDriver : MonoBehaviour
     {
         private string _role, _code, _resultPath;
+        private int _expected;
         private readonly StringBuilder _log = new StringBuilder();
         private readonly StringBuilder _detail = new StringBuilder();
         private bool _ok = true;
@@ -27,13 +28,14 @@ namespace Shift.Networking.Fusion
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void MaybeStart()
         {
-            string host = Arg("-shiftAutoHost"), join = Arg("-shiftAutoJoin");
-            if (host == null && join == null) return;
+            string host = Arg("-shiftAutoHost"), join = Arg("-shiftAutoJoin"), scaleHost = Arg("-shiftScaleHost"), bot = Arg("-shiftBot");
+            if (host == null && join == null && scaleHost == null && bot == null) return;
             var go = new GameObject("AutoTestDriver");
             DontDestroyOnLoad(go);
             var d = go.AddComponent<AutoTestDriver>();
-            d._role = host != null ? "host" : "client";
-            d._code = host ?? join;
+            d._role = host != null ? "host" : join != null ? "client" : scaleHost != null ? "scalehost" : "bot";
+            d._code = host ?? join ?? scaleHost ?? bot;
+            int.TryParse(Arg("-shiftPlayers") ?? "6", out d._expected);
             d._resultPath = Arg("-shiftResult") ?? Path.Combine(Application.persistentDataPath, d._role + ".json");
         }
 
@@ -44,7 +46,98 @@ namespace Shift.Networking.Fusion
             return null;
         }
 
-        private void Start() => StartCoroutine(_role == "host" ? Host() : Client());
+        private void Start()
+        {
+            switch (_role)
+            {
+                case "host": StartCoroutine(Host()); break;
+                case "client": StartCoroutine(Client()); break;
+                case "scalehost": StartCoroutine(ScaleHost()); break;
+                default: StartCoroutine(Bot()); break;
+            }
+        }
+
+        // ---------------- scale test: host + bots ----------------
+
+        private IEnumerator ScaleHost()
+        {
+            var net = FusionNetworkService.Instance;
+            var task = net.HostPrivateWithCodeAsync(_code, Mathf.Max(_expected, 2));
+            yield return Await(task, 60f);
+            Check("hosted", task.IsCompleted && task.Result.Ok);
+            if (!task.IsCompleted || !task.Result.Ok) { Finish(); yield break; }
+
+            yield return WaitUntil(() => NetworkPlayer.All.Count >= _expected, 240f);
+            Check("allPlayersJoined", NetworkPlayer.All.Count >= _expected, $"{NetworkPlayer.All.Count}/{_expected}");
+            net.SetLocalReady(true);
+            yield return WaitUntil(() => net.CanStart(out _), 60f);
+            Check("allReady", net.CanStart(out var why), why);
+            net.StartMatch();
+            yield return WaitUntil(() => Phase == MatchPhase.Hiding, 5f);
+            int players = NetworkPlayer.All.Count, seekers = 0, hiders = 0;
+            foreach (var p in NetworkPlayer.All) { if (p.Team == Team.Seeker) seekers++; else if (p.Team == Team.Hider) hiders++; }
+            int expectedSeekers = TeamAllocator.SeekerCount(players, net.Rules.SeekerBands);
+            Check("teamsByBand", seekers == expectedSeekers && hiders == players - seekers, $"{players} players: {seekers} seekers, {hiders} hiders");
+
+            float start = Time.realtimeSinceStartup;
+            yield return WaitUntil(() => Phase == MatchPhase.Results, 90f);
+            Check("matchFinished", Phase == MatchPhase.Results, $"{SessionState.Instance.Outcome} / {SessionState.Instance.Reason} after {Time.realtimeSinceStartup - start:0}s");
+            var me = Find(local: true);
+            yield return WaitUntil(() => me.RewardsReceived >= 1, 5f);
+            Check("hostRewarded", me.RewardsReceived >= 1, me.LastReward.ToString());
+            Check("mapEventsFired", SessionState.Instance.MapEventsFired >= 1, $"{SessionState.Instance.MapEventsFired}");
+            yield return WaitUntil(() => Phase == MatchPhase.NotStarted, 10f);
+            Check("backToLobby", Phase == MatchPhase.NotStarted);
+            Log($"fps on host: {1f / Time.smoothDeltaTime:0}");
+            yield return new WaitForSecondsRealtime(4f); // let bots record the end
+            Finish();
+        }
+
+        private IEnumerator Bot()
+        {
+            var net = FusionNetworkService.Instance;
+            bool joined = false;
+            float giveUp = Time.realtimeSinceStartup + 180f;
+            while (!joined && Time.realtimeSinceStartup < giveUp)
+            {
+                var task = net.JoinByCodeAsync(_code);
+                yield return Await(task, 60f);
+                joined = task.IsCompleted && task.Result.Ok;
+                if (!joined) yield return new WaitForSecondsRealtime(2f + UnityEngine.Random.value * 3f);
+            }
+            Check("joined", joined);
+            if (!joined) { Finish(); yield break; }
+            yield return WaitUntil(() => Find(local: true) != null, 60f);
+            var me = Find(local: true);
+            Check("spawned", me != null);
+            if (me == null) { Finish(); yield break; }
+            yield return new WaitForSecondsRealtime(2f);
+            net.SetLocalReady(true);
+
+            yield return WaitUntil(() => Phase == MatchPhase.Hiding, 240f);
+            Check("matchStarted", Phase == MatchPhase.Hiding, $"team {me.Team}");
+            Check("sawAllPlayers", NetworkPlayer.All.Count >= _expected, $"{NetworkPlayer.All.Count}/{_expected}");
+            if (me.Team == Team.Hider) yield return Press(PlayerButtons.Disguise, (byte)UnityEngine.Random.Range(1, 11));
+
+            // Wander about until the match ends: random direction every 1.5 s, the odd jump or catch.
+            var rng = new System.Random(System.Diagnostics.Process.GetCurrentProcess().Id);
+            while (Phase != MatchPhase.Results && Phase != MatchPhase.NotStarted)
+            {
+                if (me.IsOut) { Collector.Override = new RawInput(); yield return new WaitForSecondsRealtime(0.5f); continue; }
+                float yaw = (float)rng.NextDouble() * 360f;
+                Collector.AimOverride = new Vector2(yaw, 10f);
+                var b = PlayerButtons.None;
+                if (rng.NextDouble() < 0.2) b |= PlayerButtons.Jump;
+                if (me.Team == Team.Seeker && rng.NextDouble() < 0.5) b |= PlayerButtons.Capture;
+                Collector.Override = new RawInput { Move = new Vector2(0f, rng.NextDouble() < 0.7 ? 0.8f : 0f), Buttons = b };
+                yield return new WaitForSecondsRealtime(1.5f);
+            }
+            Collector.Override = new RawInput();
+            Check("sawResults", Phase == MatchPhase.Results || Phase == MatchPhase.NotStarted);
+            yield return WaitUntil(() => me.RewardsReceived >= 1, 8f);
+            Check("rewarded", me.RewardsReceived >= 1, me.LastReward.ToString());
+            Finish();
+        }
 
         private void Log(string s)
         {

@@ -50,6 +50,8 @@ namespace Shift.UI
         private GameObject _layoutBar;
         private readonly Dictionary<GameObject, bool> _activeBeforeEdit = new Dictionary<GameObject, bool>();
         private int _lastWarnSecond = -1;
+        private int _lastTimerSecond = -1;
+        private MatchPhase _lastTimerPhase;
         private readonly List<ResultRow> _resultRows = new List<ResultRow>();
         private GameObject _lobbyPanel;
         private Text _lobbyTitle, _lobbyList, _lobbyStatus, _readyLabel;
@@ -70,8 +72,17 @@ namespace Shift.UI
             Build();
         }
 
+        private void OnApplicationPause(bool paused)
+        {
+            // Offline, going to the background opens the menu so the player comes back to a paused game.
+            if (paused && !SessionMode.IsOnline && !MenuOpen && !LayoutEditing) SetMenu(true);
+        }
+
         private void Start()
         {
+            // Keep the screen awake while a session is running; menus follow the phone's setting.
+            Screen.sleepTimeout = SessionMode.IsOnline ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting;
+            FrameRateGovernor.Lowered += OnGraphicsLowered;
             if (SessionMode.IsOnline)
             {
                 // The network layer attaches the local player when it spawns.
@@ -111,8 +122,12 @@ namespace Shift.UI
         {
             if (player != null) player.Feedback -= ShowToast;
             LayoutDraggable.Editing = false;
+            FrameRateGovernor.Lowered -= OnGraphicsLowered;
+            Screen.sleepTimeout = SleepTimeout.SystemSetting;
             Time.timeScale = 1f;
         }
+
+        private void OnGraphicsLowered(GraphicsTier tier) => ShowToast($"Graphics set to {tier} to keep things smooth");
 
         // ---------- build ----------
 
@@ -291,7 +306,7 @@ namespace Shift.UI
         private void Update()
         {
             _smoothedDt = Mathf.Lerp(_smoothedDt, Time.unscaledDeltaTime, 0.05f);
-            if (_fps.gameObject.activeSelf) _fps.text = $"{1f / _smoothedDt:0} fps";
+            if (_fps.gameObject.activeSelf && Time.frameCount % 15 == 0) _fps.text = $"{1f / _smoothedDt:0} fps";
 
             var kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb != null && kb.escapeKey.wasPressedThisFrame) SetMenu(!MenuOpen);
@@ -462,7 +477,13 @@ namespace Shift.UI
             var phase = _match.Phase;
             var team = _match.LocalTeam;
             bool isOut = _match.LocalCaptured || _match.LocalEscaped;
-            _timer.text = phase == MatchPhase.Results ? string.Empty : $"{MatchText.PhaseLabel(phase)}  {MatchText.Clock(_match.SecondsLeft)}";
+            int shownSecond = Mathf.CeilToInt(_match.SecondsLeft);
+            if (shownSecond != _lastTimerSecond || phase != _lastTimerPhase)
+            {
+                _timer.text = phase == MatchPhase.Results ? string.Empty : $"{MatchText.PhaseLabel(phase)}  {MatchText.Clock(_match.SecondsLeft)}";
+                _lastTimerSecond = shownSecond;
+                _lastTimerPhase = phase;
+            }
             _timer.color = phase == MatchPhase.Escape ? UiTheme.Orange : UiTheme.Text;
             string roleColor = team == Team.Seeker ? "#FF7A3D" : "#7FE3B0";
             _roleLine.text = phase == MatchPhase.Results ? string.Empty

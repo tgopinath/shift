@@ -41,10 +41,17 @@ namespace Shift.SaveSystem
             set { PlayerPrefs.SetInt(Key, (int)value); Apply(); }
         }
 
+        /// <summary>The tier in effect this session (the governor may lower it below the saved one).</summary>
+        public static GraphicsTier Active { get; private set; }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        public static void Apply()
+        public static void Apply() => ApplySession(Tier);
+
+        /// <summary>Applies a tier for this session only (used by the frame-rate governor).</summary>
+        public static void ApplySession(GraphicsTier tier)
         {
-            var s = Settings(Tier);
+            Active = tier;
+            var s = Settings(tier);
             Application.targetFrameRate = s.TargetFps;
 #if !UNITY_EDITOR
             // Mutating the pipeline asset is fine in a player; in the Editor it would rewrite the asset file.
@@ -54,6 +61,59 @@ namespace Shift.SaveSystem
                 urp.shadowDistance = s.ShadowDistance;
             }
 #endif
+        }
+    }
+
+    /// <summary>
+    /// Thermal and battery guard (brief §15): if the game can't hold its frame-rate target for ten
+    /// seconds, drop one graphics tier for the rest of the session. Never raises the tier on its own.
+    /// </summary>
+    public sealed class FrameRateGovernor : MonoBehaviour
+    {
+        private const float Window = 5f;
+        private float _elapsed;
+        private int _frames;
+        private int _badWindows;
+
+        public static event System.Action<GraphicsTier> Lowered;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void Create()
+        {
+            if (Application.isEditor || Application.isBatchMode) return; // keep Editor runs and tests deterministic
+            var go = new GameObject("FrameRateGovernor");
+            DontDestroyOnLoad(go);
+            go.AddComponent<FrameRateGovernor>();
+        }
+
+        private void Update()
+        {
+            _elapsed += Time.unscaledDeltaTime;
+            _frames++;
+            if (_elapsed < Window) return;
+            float fps = _frames / _elapsed;
+            _elapsed = 0f;
+            _frames = 0;
+            int target = GraphicsPrefs.Settings(GraphicsPrefs.Active).TargetFps;
+            _badWindows = fps < target * 0.8f ? _badWindows + 1 : 0;
+            if (_badWindows < 2 || GraphicsPrefs.Active == GraphicsTier.Low) return;
+            _badWindows = 0;
+            var lower = (GraphicsTier)((int)GraphicsPrefs.Active - 1);
+            GraphicsPrefs.ApplySession(lower);
+            Debug.Log($"[SHIFT] Frame rate {fps:0} below target {target}; graphics lowered to {lower} for this session.");
+            Lowered?.Invoke(lower);
+        }
+
+        /// <summary>Pure decision used by tests: should this run of windows step the tier down?</summary>
+        public static bool ShouldLower(float[] windowFps, int targetFps)
+        {
+            int bad = 0;
+            foreach (var f in windowFps)
+            {
+                bad = f < targetFps * 0.8f ? bad + 1 : 0;
+                if (bad >= 2) return true;
+            }
+            return false;
         }
     }
 

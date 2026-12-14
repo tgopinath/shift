@@ -143,11 +143,11 @@ namespace Shift.Audio
             return clip;
         }
 
-        /// <summary>Plays a clip at a world position through a pooled one-shot source.</summary>
-        public static void PlayAt(AudioClip clip, Vector3 position, float volume = 1f)
+        /// <summary>Plays a clip at a world position through a pooled one-shot source (no per-sound allocations).</summary>
+        public static void PlayAt(AudioClip clip, Vector3 position, float volume = 1f, float pitch = 1f, float maxDistance = 30f)
         {
             if (clip == null) return;
-            AudioSource.PlayClipAtPoint(clip, position, volume);
+            AudioPool.Play(clip, position, volume, pitch, maxDistance);
         }
     }
 }

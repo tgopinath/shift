@@ -57,24 +57,7 @@ namespace Shift.Audio
             _distance -= stride;
             var clip = Disguised ? ProceduralSfx.Scrape : ProceduralSfx.Step;
             float vol = (running ? 0.7f : 0.4f) * (Disguised ? 0.8f : 1f);
-            var src = PlayVaried(clip, p, vol);
-        }
-
-        private static AudioSource PlayVaried(AudioClip clip, Vector3 at, float volume)
-        {
-            var go = new GameObject("Step");
-            go.transform.position = at;
-            var src = go.AddComponent<AudioSource>();
-            src.clip = clip;
-            src.volume = volume;
-            src.pitch = Random.Range(0.88f, 1.12f);
-            src.spatialBlend = 1f;
-            src.minDistance = 1.5f;
-            src.maxDistance = 22f;
-            src.rolloffMode = AudioRolloffMode.Linear;
-            src.Play();
-            Destroy(go, clip.length + 0.1f);
-            return src;
+            AudioPool.Play(clip, p, vol, Random.Range(0.88f, 1.12f), 22f);
         }
     }
 }

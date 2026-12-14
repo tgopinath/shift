@@ -254,6 +254,7 @@ namespace Shift.Editor
                 col.size = spec.Size;
                 col.center = new Vector3(0f, spec.Size.y * 0.5f, 0f);
                 root.AddComponent<DisguiseProp>().DisguiseId = spec.Id;
+                MeshMerge.Merge(root, "Disguise_" + file);
                 SetLayerRecursive(root, ShiftLayers.Prop);
                 foreach (var r in root.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.On;
 
@@ -371,6 +372,7 @@ namespace Shift.Editor
             BuildShrines();
             ScatterProps();
             BuildMapEvents(moon);
+            MergeScene();
 
             // Player, camera, HUD
             var spawn = new GameObject("SpawnPoint").transform;
@@ -766,6 +768,8 @@ namespace Shift.Editor
             zoneLight.intensity = 2.5f;
             zoneLight.shadows = LightShadows.None;
 
+            zone.SetActive(false);
+            zoneLight.enabled = false;
             var go = new GameObject("MapEvents");
             var director = go.AddComponent<MapEventDirector>();
             director.Configure(StreetLights.ToArray(), moon, Stalls.ToArray(),
@@ -773,6 +777,31 @@ namespace Shift.Editor
                 SortedShrines(),
                 new[] { new Vector3(16f, 0f, 15f), new Vector3(-9f, 0f, 0.5f), new Vector3(-17.4f, 2.4f, -17.9f), new Vector3(13f, 0f, 0f) },
                 zone.transform, zoneLight);
+        }
+
+        /// <summary>Merges rendering of the generated scene geometry (colliders untouched).</summary>
+        private static void MergeScene()
+        {
+            int i = 0;
+            foreach (var st in Stalls)
+            {
+                var props = new List<Transform>();
+                foreach (var p in st.GetComponentsInChildren<DisguiseProp>(true)) props.Add(p.transform);
+                MeshMerge.Merge(st.gameObject, "Stall_" + i++, ShadowCastingMode.On, props.ToArray());
+            }
+            var lanterns = GameObject.Find("Lanterns");
+            if (lanterns != null)
+            {
+                var lights = new List<Transform>();
+                foreach (var l in lanterns.GetComponentsInChildren<Light>(true)) lights.Add(l.transform);
+                MeshMerge.Merge(lanterns, "Lanterns", ShadowCastingMode.Off, lights.ToArray());
+            }
+            var gate = GameObject.Find("EscapeGate");
+            if (gate != null)
+            {
+                var bars = gate.transform.Find("GateBars (closed)");
+                MeshMerge.Merge(gate, "EscapeGate", ShadowCastingMode.On, bars, gate.transform.Find("Beacon"), gate.transform.Find("EscapeZone"));
+            }
         }
 
         private static HoldStation[] SortedShrines()

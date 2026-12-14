@@ -1,14 +1,15 @@
 # Testing
 
-Last run: 2026-12-14 (Phase 6), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
+Last run: 2026-12-14 (Phase 7), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
 
 ## Automated
 
 | Suite | Result | Command |
 |---|---|---|
-| Edit mode | **80 / 80 passed** | `Tools/unity.sh test` |
-| Play mode | **23 / 23 passed** (includes the live Photon check and menu/HUD screenshots) | `Tools/unity.sh playtest` |
+| Edit mode | **83 / 83 passed** | `Tools/unity.sh test` |
+| Play mode | **24 / 24 passed** (live Photon check, menu/HUD screenshots, render budget) | `Tools/unity.sh playtest` |
 | Two-instance network test (lobby + 2 full matches) | **PASS, 39/39 checks** | `Tools/net-test.sh` (builds a Mac player, runs host + client) |
+| Scale test | **PASS with 6, 8 and 12 players** | `Tools/scale-test.sh 12` (host + bots) |
 
 Edit-mode coverage:
 - **Team allocation**: seeker counts for 0–30 players incl. the brief's 10/16/20/30 examples; always one hider; least-recent seekers picked first; deterministic per seed; rotates across seeds.
@@ -42,6 +43,17 @@ Phase 5 additions to the two-instance test: **hostDoorOpen / sawHostOpenDoor** (
 Phase 6 edit-mode: reward rules (every term, no negative counts), level carry-over and cap, profile applies each match ID once, shop rules (owned, coins, level gate, equip), cosmetic ID sanitising and uniqueness, **profile store round trip and tamper and other-device rejection**, leaderboard ranking, graphics tier table and recommendation, control layout save and reset.
 Phase 6 play-mode: every menu screen opens and Back returns to the previous one; Practice loads the Night Bazaar; screenshots of all 13 menu screens (`Logs/shots/menu_*.png`).
 Phase 6 additions to the two-instance test: **hostRewardGranted** (seeker +185 XP / +30 coins), **clientRewardMatch1** (caught hider +50 / +10), **clientRewardMatch2** (escaped winner +375 / +35).
+
+Phase 7: diagnostics report written, pruned to 5 and rate-limited; frame-rate governor only lowers after two consecutive bad windows; **render budget** from four worst-case views (`Logs/render-budget.csv`: max 79k triangles, 345 submissions before batching).
+
+### Scale test (Phase 7)
+| Players | Teams | Result |
+|---|---|---|
+| 6 | 2 seekers / 4 hiders | all 6 joined, match finished, 2 map events, all rewarded, back to lobby, host 60 fps |
+| 8 | 2 / 6 | same, host 58 fps |
+| 12 | 3 / 9 | same, host 60 fps |
+
+The first 6-player run found a real bug: concurrent profile saves threw and skipped reward bookkeeping. Fixed and re-run.
 
 ### Two-instance match test (Phase 4)
 Host = forced seeker, fast-match rules. All checks passed on 2026-12-14:
@@ -77,8 +89,9 @@ Run on 2026-12-14. Teams differ between runs because the seed comes from the tic
 
 | Build | Result |
 |---|---|
-| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.6.0-dev.apk`, versionCode 6. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
-| macOS standalone | ✅ Built and used by the two-instance test |
+| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.7.0-dev.apk`, versionCode 7. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
+| Android release AAB | ✅ Built, `Builds/Android/SHIFT-0.7.0-unsigned-debugkey.aab`, 37 MB (IL2CPP arm64 libs + manifest checked). **Debug-signed**: needs the upload key for Play |
+| macOS standalone | ✅ Built and used by the two-instance and scale tests |
 
 ## Verified vs unverified
 

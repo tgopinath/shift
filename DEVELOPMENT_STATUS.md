@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-14 (Phase 6)
+Last updated: 2026-12-14 (Phase 7)
 
 | Phase | State |
 |---|---|
@@ -10,7 +10,7 @@ Last updated: 2026-12-14 (Phase 6)
 | 4 — Complete gameplay | **Done (v0.4.0)**: full match verified by the two-instance test; not yet tried on phones |
 | 5 — Content | **Done (v0.5.0)**: map events, networked doors/shrines, 6 abilities, audio, animated character; verified by tests; Blender prop art and baked lighting deferred |
 | 6 — UI and progression | **Done (v0.6.0)**: all screens, settings, layout editor, rewards/levels/cosmetics; **local profile until PlayFab is connected** |
-| 7 — Optimisation and release | Not started |
+| 7 — Optimisation and release | **Done as far as possible without devices or keys (v0.7.0)**: performance, diagnostics, 12-player scale test, store assets, release AAB pipeline; **needs phones, an upload key and Play Console** |
 
 ## Phase 1
 
@@ -147,6 +147,25 @@ Deferred to Phase 7 (performance work): **baked lighting** (map events change li
   - 12 cosmetics (8 colours, 4 hats; prices and level gates). Equipped looks sync to everyone (sanitised on the host) and show on the menu preview and the offline player.
 - **Who awards rewards**: the **host** computes each player's performance and reward with the shared rules when results begin and sends it to that player. Clients never compute or submit their own rewards. Each match has an ID, so a repeated grant can't pay twice. Objectives credit the hider who lit the shrine.
 - **Storage**: `ProfileStore` saves JSON with an HMAC keyed to the device, writes atomically and keeps a backup. Hand edits and profiles copied from another device are rejected. **This deters tampering but isn't a trusted backend**: a modified client could still change its own local profile. **PlayFab integration (server-side grants, accounts, global leaderboard) needs a PlayFab title ID**, and the code is shaped for it (`IProgressionService`, `IsTrustedBackend`).
+
+## Phase 7 — Optimisation and release (v0.7.0)
+
+Done:
+- **Draw calls**: generated props, stalls, lanterns, festoons and the gate are merged into one mesh per material at content build time (`MeshMerge`). The busiest view went from 445 visible renderers and 890 submissions to **176 / 345**, at **79k triangles** (budget 150k). This is enforced by `PerformanceBudgetTests` (`Logs/render-budget.csv`).
+- **Object pooling**: all 3D sounds (footsteps, effects) go through a 24-voice `AudioPool`, so nothing is allocated per sound. Physics queries were already non-allocating; the HUD timer only rebuilds its text when the second changes.
+- **Thermal and battery**: `FrameRateGovernor` (players only) lowers the graphics tier for the session after 10 s below 80% of the frame-rate target. Low tier = 30 fps. The screen stays awake only during online sessions.
+- **App lifecycle**: offline, backgrounding opens the pause menu. Online, Fusion keeps the session (`runInBackground`).
+- **Diagnostics**: `Diagnostics` keeps recent log lines and writes an on-device report (device, OS, GPU, exception, breadcrumbs; last 5 kept; rate-limited) on any unhandled exception. `ExceptionCaptured` is the hook for Crashlytics.
+- **Robustness found by testing**: a failed profile save threw and skipped the reward bookkeeping (seen when several game copies shared one profile file). Saves now use unique temp files, never throw, and rewards are recorded before storage.
+- **Scale test** (`Tools/scale-test.sh N`): a host plus N−1 headless bot clients through Photon Cloud. **Passed with 6, 8 and 12 players**: all joined and readied; teams per band (2/4, 2/6, 3/9); a full fast match with map events; everyone rewarded; back to the lobby. The host ran at 58–60 fps with up to 12 game copies on one Mac.
+- **Store assets**: app icon (set as the player icon) and feature graphic rendered from game assets (`Tools/unity.sh storeart`), plus screenshots. `Docs/STORE_LISTING.md`, `Docs/PRIVACY_POLICY.md`, `Docs/RELEASE.md` (build, signing, pre-launch checklist, Data Safety answers).
+- **Release build**: `Tools/unity.sh aab` builds a release Android App Bundle (IL2CPP, ARM64, 37 MB) and signs it with the upload key from `SHIFT_KEYSTORE_*` environment variables. Passwords are cleared from ProjectSettings afterwards. The current AAB is **debug-signed** (no upload key yet) and named `-unsigned-debugkey`.
+
+Not possible from here (needs you or hardware):
+- Android device testing (screens, performance tiers, thermal, Wi-Fi vs mobile data, background/foreground, reconnection); the checklist is in TESTING.md and RELEASE.md.
+- An upload keystore, Play Console listing, content rating and internal-testing upload.
+- Firebase (`google-services.json`) for Crashlytics/Analytics, PlayFab title for trusted progression.
+- Dedicated servers and Area of Interest before a public competitive release (see RELEASE.md).
 
 ## Open decisions
 - **D2 match length**: default kept at 45 + 240 + 45 = 5 min 30 s (one field in `DefaultMatchSettings`).

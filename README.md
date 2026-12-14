@@ -8,7 +8,7 @@ A 3D multiplayer prop-hunt game for Android: hiders disguise themselves as objec
 - Multiplayer: Photon Fusion 2.1, **Host Mode**. One player's device is the authority; the same code runs on a dedicated server later.
 - Target: Android 8.0+ (API 26), ARM64, IL2CPP
 
-Current state: **Phase 6 (UI and progression, v0.6.0)**. A complete menu flow (splash, home with a 3D character preview, play, matchmaking, rooms, character, inventory shop, profile, leaderboard, settings) around full multiplayer matches. Matches earn XP, levels and coins, which buy colours and hats that other players see. The profile is stored on the device until a PlayFab title is connected. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+Current state: **Phase 7 (v0.7.0)**. All seven phases are implemented and tested in the Editor and with up to 12 headless clients over Photon Cloud. What's left needs hardware or accounts: phone testing, an upload key for a signed Play build, and PlayFab/Firebase. See [Docs/RELEASE.md](Docs/RELEASE.md). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 ## Controls
 
@@ -46,6 +46,9 @@ Tools/unity.sh playtest  # play-mode tests   -> Logs/playtests.xml
 Tools/unity.sh apk       # Builds/Android/SHIFT-<version>-dev.apk
 Tools/unity.sh shots     # map review renders -> Logs/shots/*.png
 Tools/net-test.sh        # build a Mac player, run host + client through Photon, check both (≈10 min with build; add --no-build to reuse)
+Tools/scale-test.sh 12   # host + 11 bot clients play a full match
+Tools/unity.sh storeart  # app icon + feature graphic
+Tools/unity.sh aab       # release App Bundle (set SHIFT_KEYSTORE_* for the upload key)
 Tools/unity.sh mac       # Builds/Mac/SHIFT.app, a second player for local multiplayer tests
 ```
 
@@ -54,7 +57,7 @@ Close the Unity Editor before running these; batch mode can't open a project the
 Install on a phone (USB debugging on):
 
 ```bash
-~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.6.0-dev.apk
+~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.7.0-dev.apk
 ```
 
 ## Project layout
@@ -92,3 +95,4 @@ Third-party SDKs (Photon) live outside `_Shift` so they can be upgraded cleanly.
 - [ARCHITECTURE.md](ARCHITECTURE.md): systems and diagrams
 - [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md): what's done, in progress, blocked
 - [TESTING.md](TESTING.md): verified and unverified features, manual checklists
+- [Docs/RELEASE.md](Docs/RELEASE.md), [Docs/STORE_LISTING.md](Docs/STORE_LISTING.md), [Docs/PRIVACY_POLICY.md](Docs/PRIVACY_POLICY.md)

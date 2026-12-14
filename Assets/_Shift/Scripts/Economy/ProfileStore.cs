@@ -36,15 +36,31 @@ namespace Shift.Economy
             return new PlayerProfile { PlayerId = Guid.NewGuid().ToString("N"), DisplayName = defaultName };
         }
 
-        public void Save(PlayerProfile profile)
+        /// <summary>
+        /// Atomic save: write a uniquely named temp file, keep a backup, swap it in. Returns false (and
+        /// logs) instead of throwing, so a full disk or a locked file never breaks gameplay code.
+        /// </summary>
+        public bool Save(PlayerProfile profile)
         {
-            string json = JsonUtility.ToJson(profile);
-            var env = new Envelope { json = json, mac = Mac(json) };
-            string tmp = _path + ".tmp";
-            File.WriteAllText(tmp, JsonUtility.ToJson(env));
-            if (File.Exists(_path)) File.Copy(_path, _path + ".bak", true);
-            if (File.Exists(_path)) File.Delete(_path);
-            File.Move(tmp, _path);
+            string tmp = $"{_path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                string json = JsonUtility.ToJson(profile);
+                var env = new Envelope { json = json, mac = Mac(json) };
+                File.WriteAllText(tmp, JsonUtility.ToJson(env));
+                if (File.Exists(_path)) File.Copy(_path, _path + ".bak", true);
+                File.Copy(tmp, _path, true);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[SHIFT] Couldn't save profile: {e.Message}");
+                return false;
+            }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* best effort */ }
+            }
         }
 
         private PlayerProfile TryLoad(string path)

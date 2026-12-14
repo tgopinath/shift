@@ -5,6 +5,8 @@
 #   Tools/unity.sh playtest  # play-mode tests             -> Logs/playtests.xml
 #   Tools/unity.sh apk       # Builds/Android/SHIFT-<ver>-dev.apk
 #   Tools/unity.sh shots     # render map review images -> Logs/shots/*.png
+#   Tools/unity.sh storeart  # app icon + feature graphic -> Docs/store, sets the player icon
+#   Tools/unity.sh aab       # release AAB (SHIFT_KEYSTORE_* env vars for the upload key) -> Builds/Android
 #   Tools/unity.sh mac       # Builds/Mac/SHIFT.app (second player for multiplayer tests)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,5 +22,7 @@ case "${1:-test}" in
   apk)      "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget Android -executeMethod Shift.Editor.BuildScript.BuildAndroidDevApk -logFile "$ROOT/Logs/build-android.log" ;;
   mac)      "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget OSXUniversal -executeMethod Shift.Editor.BuildScript.BuildMac -logFile "$ROOT/Logs/build-mac.log" ;;
   shots)    "$UNITY" -batchmode -quit -projectPath "$ROOT" -executeMethod Shift.Editor.Screenshots.CaptureMap -logFile "$ROOT/Logs/shots.log" ;;
+  storeart) "$UNITY" -batchmode -quit -projectPath "$ROOT" -executeMethod Shift.Editor.StoreArt.RenderAll -logFile "$ROOT/Logs/storeart.log" ;;
+  aab)      "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget Android -executeMethod Shift.Editor.BuildScript.BuildAndroidReleaseAab -logFile "$ROOT/Logs/build-aab.log" ;;
   *) echo "unknown command: $1"; exit 1 ;;
 esac

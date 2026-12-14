@@ -142,3 +142,42 @@ namespace Shift.Tests
         }
     }
 }
+
+namespace Shift.Tests
+{
+    public class Phase7EditModeTests
+    {
+        [NUnit.Framework.Test]
+        public void Diagnostics_WritesAndPrunesReports()
+        {
+            for (int i = 0; i < Shift.Core.Diagnostics.KeptReports + 2; i++)
+            {
+                Shift.Core.Diagnostics.ResetRateLimit();
+                var path = Shift.Core.Diagnostics.Capture("Test exception " + i, "at Test()");
+                NUnit.Framework.Assert.IsNotNull(path);
+                System.Threading.Thread.Sleep(1100); // file names are per second
+            }
+            var files = System.IO.Directory.GetFiles(Shift.Core.Diagnostics.ReportDirectory, "report-*.txt");
+            NUnit.Framework.Assert.LessOrEqual(files.Length, Shift.Core.Diagnostics.KeptReports);
+            StringAssertContains(System.IO.File.ReadAllText(files[files.Length - 1]), "Device:");
+        }
+
+        [NUnit.Framework.Test]
+        public void Diagnostics_RateLimited()
+        {
+            Shift.Core.Diagnostics.ResetRateLimit();
+            NUnit.Framework.Assert.IsNotNull(Shift.Core.Diagnostics.Capture("a", ""));
+            NUnit.Framework.Assert.IsNull(Shift.Core.Diagnostics.Capture("b", ""), "Second report within 10 s is dropped");
+        }
+
+        [NUnit.Framework.Test]
+        public void Governor_LowersOnlyAfterTwoBadWindows()
+        {
+            NUnit.Framework.Assert.IsFalse(Shift.SaveSystem.FrameRateGovernor.ShouldLower(new[] { 40f, 60f, 40f }, 60), "Isolated dips don't count");
+            NUnit.Framework.Assert.IsTrue(Shift.SaveSystem.FrameRateGovernor.ShouldLower(new[] { 60f, 45f, 44f }, 60));
+            NUnit.Framework.Assert.IsFalse(Shift.SaveSystem.FrameRateGovernor.ShouldLower(new[] { 50f, 49f }, 60), "Above 80% of target is fine");
+        }
+
+        private static void StringAssertContains(string s, string sub) => NUnit.Framework.StringAssert.Contains(sub, s);
+    }
+}
