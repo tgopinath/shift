@@ -6,8 +6,8 @@ Last run: 2026-12-14 (Phase 7), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on m
 
 | Suite | Result | Command |
 |---|---|---|
-| Edit mode | **84 / 84 passed** | `Tools/unity.sh test` |
-| Play mode | **24 / 24 passed** (live Photon check, menu/HUD screenshots, render budget) | `Tools/unity.sh playtest` |
+| Edit mode | **85 / 85 passed** | `Tools/unity.sh test` |
+| Play mode | **25 / 25 passed** (live Photon check, menu/HUD screenshots, render budget) | `Tools/unity.sh playtest` |
 | Two-instance network test (lobby + 2 full matches) | **PASS, 39/39 checks** | `Tools/net-test.sh` (builds a Mac player, runs host + client) |
 | Scale test | **PASS with 6, 8 and 12 players** | `Tools/scale-test.sh 12` (host + bots) |
 
@@ -43,6 +43,8 @@ Phase 5 additions to the two-instance test: **hostDoorOpen / sawHostOpenDoor** (
 Phase 6 edit-mode: reward rules (every term, no negative counts), level carry-over and cap, profile applies each match ID once, shop rules (owned, coins, level gate, equip), cosmetic ID sanitising and uniqueness, **profile store round trip and tamper and other-device rejection**, leaderboard ranking, graphics tier table and recommendation, control layout save and reset.
 Phase 6 play-mode: every menu screen opens and Back returns to the previous one; Practice loads the Night Bazaar; screenshots of all 13 menu screens (`Logs/shots/menu_*.png`).
 Phase 6 additions to the two-instance test: **hostRewardGranted** (seeker +185 XP / +30 coins), **clientRewardMatch1** (caught hider +50 / +10), **clientRewardMatch2** (escaped winner +375 / +35).
+
+v0.7.2: `MarketArtTests` (stall and lamp model parts present); `Stalls_UseBlenderModel_WithCollidersKept` (counter keeps its collider, draws via merged Blender meshes); render budget 105k triangles / 389 submissions. Network tests weren't re-run: visual-only change, same colliders.
 
 v0.7.1: `PropArtTests`: every disguise prefab is built from the Blender model, sits on the ground, fills ≥ 80% of its height and fits its gameplay box (±2 cm). Lineup render: `Logs/shots/props_lineup.png`. The network tests weren't re-run: the change is visual only, with the same IDs, sizes and colliders.
 
@@ -91,7 +93,7 @@ Run on 2026-12-14. Teams differ between runs because the seed comes from the tic
 
 | Build | Result |
 |---|---|
-| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.7.1-dev.apk`, versionCode 8. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
+| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.7.2-dev.apk`, versionCode 9. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
 | Android release AAB | ✅ Built, `Builds/Android/SHIFT-0.7.0-unsigned-debugkey.aab`, 37 MB (IL2CPP arm64 libs + manifest checked). **Debug-signed**: needs the upload key for Play |
 | macOS standalone | ✅ Built and used by the two-instance and scale tests |
 

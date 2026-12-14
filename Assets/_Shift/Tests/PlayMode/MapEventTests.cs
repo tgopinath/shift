@@ -86,6 +86,22 @@ namespace Shift.Tests
         }
 
         [UnityTest]
+        public IEnumerator Stalls_UseBlenderModel_WithCollidersKept()
+        {
+            var stall = GameObject.Find("Stall_E_9").transform;
+            var counter = stall.Find("Counter");
+            Assert.IsNotNull(counter.GetComponent<BoxCollider>(), "Counter still collides");
+            Assert.IsNull(counter.GetComponent<MeshRenderer>(), "…but the model draws instead of the box");
+            bool hasModel = false;
+            foreach (var r in stall.GetComponentsInChildren<MeshRenderer>())
+                if (r.name.StartsWith("Merged_")) hasModel = true;
+            Assert.IsTrue(hasModel, "Merged Blender stall meshes present");
+            // Facing: an east-side stall's model front looks west, toward the street.
+            Assert.Less(stall.position.x, 6f);
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator ApplyUpTo_CatchesUpOnce()
         {
             _d.ApplyUpTo(3, 5, instantIfBehind: true);

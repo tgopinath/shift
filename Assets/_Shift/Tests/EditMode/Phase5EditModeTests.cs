@@ -112,3 +112,20 @@ namespace Shift.Tests
         }
     }
 }
+
+namespace Shift.Tests
+{
+    public class MarketArtTests
+    {
+        [NUnit.Framework.Test]
+        public void MarketModel_HasStallAndLampParts()
+        {
+            var model = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/_Shift/Art/Environment/ShiftMarket.fbx");
+            NUnit.Framework.Assert.IsNotNull(model, "Blender market model");
+            var names = new System.Collections.Generic.HashSet<string>();
+            foreach (var mf in model.GetComponentsInChildren<UnityEngine.MeshFilter>(true)) names.Add(mf.name);
+            foreach (var n in new[] { "Stall__Wood", "Stall__WoodDark", "Stall__Canopy", "Stall__CanopyStripe", "LampPost__Iron", "LampPost__LanternGlow" })
+                NUnit.Framework.Assert.IsTrue(names.Contains(n), n);
+        }
+    }
+}

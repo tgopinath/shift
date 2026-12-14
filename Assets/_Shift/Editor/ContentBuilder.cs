@@ -236,6 +236,52 @@ namespace Shift.Editor
         };
 
         public const string PropsModelPath = Root + "/Art/Objects/ShiftProps.fbx";
+        public const string MarketModelPath = Root + "/Art/Environment/ShiftMarket.fbx";
+
+        private static GameObject LoadModel(string path)
+        {
+            var importer = AssetImporter.GetAtPath(path) as ModelImporter;
+            if (importer == null) return null;
+            if (importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.importAnimation)
+            {
+                importer.materialImportMode = ModelImporterMaterialImportMode.None;
+                importer.importAnimation = false;
+                importer.importCameras = false;
+                importer.importLights = false;
+                importer.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        }
+
+        /// <summary>Instantiates the "Key__Material" parts of a Blender model under <paramref name="parent"/>.</summary>
+        private static int PlaceModel(string path, string key, Transform parent, Vector3 worldPos, Quaternion worldRot, System.Func<string, Material> mats)
+        {
+            var model = LoadModel(path);
+            if (model == null) return 0;
+            int parts = 0;
+            foreach (var mf in model.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var bits = mf.name.Split(new[] { "__" }, System.StringSplitOptions.None);
+                if (bits.Length != 2 || bits[0] != key) continue;
+                var go = new GameObject(mf.name);
+                go.transform.SetParent(parent, false);
+                go.transform.SetPositionAndRotation(worldPos + worldRot * mf.transform.localPosition, worldRot * mf.transform.localRotation);
+                go.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = mats(bits[1]);
+                go.layer = ShiftLayers.Environment;
+                parts++;
+            }
+            return parts;
+        }
+
+        /// <summary>Keeps a generated part's collider but stops it rendering (the Blender model draws instead).</summary>
+        private static void ColliderOnly(GameObject go)
+        {
+            var mr = go.GetComponent<MeshRenderer>();
+            var mf = go.GetComponent<MeshFilter>();
+            if (mr != null) Object.DestroyImmediate(mr);
+            if (mf != null) Object.DestroyImmediate(mf);
+        }
 
         /// <summary>URP material for a material name used in Blender/make_props.py.</summary>
         private static Material PropMat(string name)
@@ -547,15 +593,38 @@ namespace Shift.Editor
                 Stalls.Add(stall);
                 // Stalls move during map events, so they mustn't shape the baked NavMesh.
                 stall.gameObject.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
-                // Counter faces the street.
-                Solid("Counter", stall.position + new Vector3(0, 0.5f, 0), new Vector3(1.2f, 1f, 3f), Wood, stall).isStatic = false;
+                // Collision stays simple boxes (counter, posts, awning); the Blender stall is the visual.
+                var parts = new List<GameObject>();
+                var counter = Solid("Counter", stall.position + new Vector3(0, 0.5f, 0), new Vector3(1.2f, 1f, 3f), Wood, stall);
+                counter.isStatic = false;
+                parts.Add(counter);
                 foreach (var dz in new[] { -1.4f, 1.4f })
                 foreach (var dx in new[] { -0.75f, 0.75f })
-                    Solid("Post", stall.position + new Vector3(dx, 1.22f, dz), new Vector3(0.12f, 2.44f, 0.12f), WoodDark, stall);
+                    parts.Add(Solid("Post", stall.position + new Vector3(dx, 1.22f, dz), new Vector3(0.12f, 2.44f, 0.12f), WoodDark, stall));
                 var canopyMat = Mat("Canopy" + (c % Canopies.Length), Canopies[c % Canopies.Length], 0.1f);
-                Solid("Canopy", stall.position + new Vector3(0, 2.7f, 0), new Vector3(2.2f, 0.08f, 3.4f), canopyMat, stall,
-                    Quaternion.Euler(0f, 0f, side * 12f));
+                parts.Add(Solid("Canopy", stall.position + new Vector3(0, 2.7f, 0), new Vector3(2.2f, 0.08f, 3.4f), canopyMat, stall,
+                    Quaternion.Euler(0f, 0f, side * 12f)));
+                // Model front (+Z) turns to face the street: west stalls look east (+X), east stalls west.
+                var facing = Quaternion.Euler(0f, side < 0 ? 90f : -90f, 0f);
+                // Each stall sells one fruit (oranges and apples alternate down the street), so its
+                // goods share a material and merge into a single draw.
+                string fruit = c % 2 == 0 ? "Orange" : "Apple";
+                int placed = PlaceModel(MarketModelPath, "Stall", stall, stall.position, facing, m => StallMat(m, canopyMat, fruit));
+                if (placed > 0) foreach (var p in parts) ColliderOnly(p);
                 c++;
+            }
+        }
+
+        private static Material StallMat(string name, Material canopy, string fruit)
+        {
+            switch (name)
+            {
+                case "Canopy": return canopy;
+                case "CanopyStripe": return Mat("CanopyStripe", new Color(0.96f, 0.92f, 0.82f), 0.1f);
+                case "Sack": return Wood;        // burlap reads fine in the counter's wood tone; one fewer draw
+                case "Orange":
+                case "Apple": return PropMat(fruit);
+                default: return PropMat(name);
             }
         }
 
@@ -679,9 +748,12 @@ namespace Shift.Editor
             {
                 Vector3 p = new Vector3(side * 2.9f, 0f, z + (side > 0 ? 3f : 0f));
                 if (Mathf.Abs(p.z) < 1.6f || p.z > 19.5f) continue; // keep the cross alley and gate clear
-                Solid("Pole", p + new Vector3(0, 1.6f, 0), new Vector3(0.12f, 3.2f, 0.12f), poleMat, parent);
-                var lamp = Prim(PrimitiveType.Sphere, "Lamp", parent, p + new Vector3(0, 3.25f, 0), Vector3.one * 0.45f, Glow);
-                lamp.isStatic = true;
+                var pole = Solid("Pole", p + new Vector3(0, 1.6f, 0), new Vector3(0.12f, 3.2f, 0.12f), poleMat, parent);
+                if (PlaceModel(MarketModelPath, "LampPost", parent, p, Quaternion.identity,
+                        m => m == "Iron" ? Mat("Iron", new Color(0.16f, 0.14f, 0.2f), 0.45f) : PropMat(m)) > 0)
+                    ColliderOnly(pole);
+                else
+                    Prim(PrimitiveType.Sphere, "Lamp", parent, p + new Vector3(0, 3.25f, 0), Vector3.one * 0.45f, Glow).isStatic = true;
             }
             // Festoon strings across the street: sagging wire with coloured bulbs (visual only, no colliders).
             var bulbColors = new[] { new Color(1f, 0.7f, 0.3f), new Color(1f, 0.45f, 0.55f), new Color(0.55f, 0.85f, 1f), new Color(0.75f, 1f, 0.5f) };
@@ -855,6 +927,11 @@ namespace Shift.Editor
                 var props = new List<Transform>();
                 foreach (var p in st.GetComponentsInChildren<DisguiseProp>(true)) props.Add(p.transform);
                 MeshMerge.Merge(st.gameObject, "Stall_" + i++, ShadowCastingMode.On, props.ToArray());
+                // Small goods and the white awning stripes don't need their own shadow pass
+                // (the coloured stripes still cast a striped shadow): saves 4 draws per stall.
+                foreach (var r in st.GetComponentsInChildren<MeshRenderer>())
+                    if (r.name.StartsWith("Merged_") && (r.name.Contains("Orange") || r.name.Contains("Apple") || r.name.Contains("CanopyStripe")))
+                        r.shadowCastingMode = ShadowCastingMode.Off;
             }
             var lanterns = GameObject.Find("Lanterns");
             if (lanterns != null)

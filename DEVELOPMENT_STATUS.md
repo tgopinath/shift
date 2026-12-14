@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-14 (v0.7.1 art polish)
+Last updated: 2026-12-14 (v0.7.2 art polish)
 
 | Phase | State |
 |---|---|
@@ -110,7 +110,14 @@ Hidden-information limits in Host Mode (to fix before a public competitive relea
 - **Character**: a stylized market runner modelled in **Blender from a script** (`Blender/make_character.py`: bean body, round face with eyes, cap, vendor scarf, mitten hands, shoes; about 1,300 faces), imported as FBX. `CharacterBuilder` generates **9 animation clips** from the rest pose (idle, walk, run, jump, fall, capture lunge, victory hop, defeat slump, transform pop) and an **Animator Controller** with a speed blend tree and jump/fall/action/outcome states. `CharacterAnimator` drives it from actual motion, so it works for remote players too. Each player gets a body colour from an 8-colour palette.
 - **Art pass**: festoon light strings with coloured bulbs across the street, warmer ambient light.
 
-Deferred: **baked lighting** (map events change lights at runtime, so the street lights stay realtime). Stalls, shops and walls are still box-built.
+Deferred: **baked lighting** (map events change lights at runtime, so the street lights stay realtime). Shops, walls, the storage room and the rooftop are still box-built.
+
+### Art polish (v0.7.2): Blender market stalls and lamp posts
+- `Blender/make_market.py` → `Art/Environment/ShiftMarket.fbx`:
+  - **Market stall** (1,370 faces): plank-fronted counter with an overhanging top, plinth and rail; sloped posts; a **striped, sagging awning with a scalloped valance**; produce crates and a sack on the counter.
+  - **Street lamp post** (313 faces): base, tapered iron post, collar, **caged glass globe** and finial.
+- All 12 stalls and 14 lamp posts use them. Each stall's awning keeps its own colour, and stalls alternate oranges and apples. **Collision is unchanged**: the counter, posts and awning keep their box colliders with the rendering removed, so movement, disguise checks and the moving-stall event behave exactly as before. Stalls face the street (west stalls look east, east stalls west).
+- Render budget held: **105k triangles, 389 submissions** in the busiest view (budget 150k / 400), after turning off shadow passes for the small goods and white stripes and letting each stall's goods share one material.
 
 ### Art polish (v0.7.1): Blender props
 - All **10 disguise props are modelled in Blender from a script** (`Blender/make_props.py` → `Art/Objects/ShiftProps.fbx`):
