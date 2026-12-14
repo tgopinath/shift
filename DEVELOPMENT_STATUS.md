@@ -22,7 +22,7 @@ Last updated: 2026-12-14
 - Code: `DeterministicRandom`, `TickCooldown`/`Ticks`, `Services`, `MatchRules`, `MatchSettings` asset, `TeamAllocator`, `MatchPhaseMachine`, `WinEvaluator`, `MapEventSchedule`, `RoomCode`, `INetworkService`, `OfflineNetworkService`, `BootstrapStatus`.
 - Bootstrap test scene (night-market greybox, status overlay with fps).
 - `Tools/unity.sh` (setup / test / playtest / apk / mac).
-- Git repo initialised (`main`), `.gitignore` (secrets ignored), `.gitattributes` (LFS patterns). **Nothing committed yet.**
+- Git repo on GitHub: private `tgopinath/shift`, branch `main`. `.gitignore` excludes secrets; `.gitattributes` has LFS patterns (no LFS files committed yet).
 
 ### 1.2 Photon Fusion 2.1 ⛔ blocked
 Needs: the Fusion 2.1 SDK `.unitypackage` (Photon login) and a Fusion 2 App ID. Then: import, compile on 6000.6, two-instance connection test. Fallback if it fails on 6.6: Unity 6000.3 LTS.
