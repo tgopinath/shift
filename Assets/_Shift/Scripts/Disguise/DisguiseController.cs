@@ -224,7 +224,12 @@ namespace Shift.Disguise
 
         private void ShowVisual(DisguiseDefinition def)
         {
+            var steps = GetComponent<FootstepAudio>();
+            if (steps != null) steps.Disguised = def != null;
+            bool wasHidden = humanVisual != null && !humanVisual.activeSelf;
             if (humanVisual != null) humanVisual.SetActive(def == null);
+            if (def == null && wasHidden && humanVisual != null)
+                humanVisual.GetComponent<CharacterAnimator>()?.PlayTransform();
             foreach (var kv in _visuals) kv.Value.SetActive(def != null && kv.Key == def.id);
             if (def == null) return;
 

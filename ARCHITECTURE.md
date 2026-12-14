@@ -173,5 +173,21 @@ flowchart LR
 - Role rules are a pure function of (team, phase, input), so the owner's prediction and the host's simulation agree.
 - Information that would reveal disguised players (suspicion, scan candidates) exists only on the host.
 
+## Map events and map state (Phase 5)
+
+| Networked on `SessionState` | Meaning |
+|---|---|
+| `MapEventsFired` | events played so far this match (only ever grows; reset per match) |
+| `NextMapEventTick`, `NextMapWarnTick` | drive the warning countdown on every client |
+| `DoorMask`, `ShrineMask` | open doors / lit shrines (bit per index from `MapEventDirector`) |
+
+- `MapEventDirector.KindFor(index, TeamSeed)` gives the event kind, so only the count goes over the network.
+- Moving geometry is presentation on every peer. Only the host corrects player positions after it settles (`HostFreeTrappedPlayers`).
+- Doors and shrines go through `MapNet.Authority`: offline null (objects change themselves); online the host's `SessionState` accepts requests made on forward ticks and ignores predicted ones.
+
+## Character
+
+`Blender/make_character.py` → `Art/Characters/ShiftCharacter.fbx` (flat parts; nesting rebuilt in Unity) → `CharacterBuilder` (URP materials, 9 generated clips, Animator Controller) → `HumanVisual` in the player prefab. `CharacterAnimator` reads motion from the transform, so remote players animate without extra network data.
+
 ## Shared vs Host mode
 Host Mode was chosen (2026-12-14) because Photon documents Shared → Server as a near-rewrite, and Shared Mode gives every client authority over its own player, which breaks hidden-identity and anti-cheat goals. Host Mode code runs unchanged as `GameMode.Server` on a dedicated server. In the MVP, if the host disconnects the match ends and players return to the menu.

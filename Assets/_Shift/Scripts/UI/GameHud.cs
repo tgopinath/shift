@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Shift.Core;
+using Shift.Audio;
 using Shift.Disguise;
 using Shift.Match;
 using Shift.Networking;
@@ -38,14 +39,16 @@ namespace Shift.UI
         private ILobbyService _lobby;
         private IMatchView _match;
         private TouchButton _abilityButton, _captureButton;
+        private Text _mapWarning, _zoneBanner;
         private Text _abilityLabel, _timer, _roleLine, _spectateLabel, _resultsTitle, _resultsReason, _resultsList, _blindText;
         private Image _abilityCooldown, _captureCooldown;
         private GameObject _blind, _results, _crosshair, _spectateBar, _jumpGo;
         private MatchPhase _lastMatchPhase;
+        private int _lastWarnSecond = -1;
         private readonly List<ResultRow> _resultRows = new List<ResultRow>();
         private GameObject _lobbyPanel;
         private Text _lobbyTitle, _lobbyList, _lobbyStatus, _readyLabel;
-        private Button _readyButton, _startButton, _backButton;
+        private Button _readyButton, _startButton, _backButton, _hiderPick, _seekerPick;
         private float _nextLobbyRefresh;
         private LobbyPhase _lastPhase;
         private readonly List<LobbyPlayer> _lobbyPlayers = new List<LobbyPlayer>();
@@ -217,36 +220,43 @@ namespace Shift.UI
         {
             var dim = UiFactory.Stretch("Menu", safe);
             UiFactory.Image(dim, new Color(0.02f, 0.02f, 0.08f, 0.75f));
-            var panel = UiFactory.Rect("Panel", dim, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 820));
+            var panel = UiFactory.Rect("Panel", dim, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 960));
             UiFactory.Image(panel, UiTheme.NavyPanel, UiSprites.Rounded);
             var titleRt = UiFactory.Rect("Title", panel, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -30), new Vector2(800, 90));
             UiFactory.Label(titleRt, SessionMode.IsOnline ? "Menu" : "Paused", UiTheme.FontTitle, UiTheme.Amber);
 
-            UiFactory.MenuButton("Resume", panel, new Vector2(0, 220), new Vector2(600, 100), "Resume", () => SetMenu(false), UiTheme.Orange);
+            UiFactory.MenuButton("Resume", panel, new Vector2(0, 290), new Vector2(600, 100), "Resume", () => SetMenu(false), UiTheme.Orange);
 
-            var sensRt = UiFactory.Rect("SensLabel", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 110), new Vector2(700, 60));
+            var sensRt = UiFactory.Rect("SensLabel", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 190), new Vector2(700, 50));
             var sensLabel = UiFactory.Label(sensRt, "", UiTheme.FontBody, UiTheme.Text);
             void RefreshSens() => sensLabel.text = $"Look sensitivity  {ControlSettings.LookSensitivity:0.0}×";
             RefreshSens();
-            UiFactory.Slider("Sensitivity", panel, new Vector2(0, 50), new Vector2(640, 36),
+            UiFactory.Slider("Sensitivity", panel, new Vector2(0, 135), new Vector2(640, 36),
                 ControlSettings.MinSensitivity, ControlSettings.MaxSensitivity, ControlSettings.LookSensitivity,
                 v => { ControlSettings.LookSensitivity = v; RefreshSens(); });
 
+            var volRt = UiFactory.Rect("VolumeLabel", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 65), new Vector2(700, 50));
+            var volLabel = UiFactory.Label(volRt, "", UiTheme.FontBody, UiTheme.Text);
+            void RefreshVol() => volLabel.text = $"Volume  {Mathf.RoundToInt(AudioPrefs.MasterVolume * 100)}%";
+            RefreshVol();
+            UiFactory.Slider("Volume", panel, new Vector2(0, 10), new Vector2(640, 36), 0f, 1f, AudioPrefs.MasterVolume,
+                v => { AudioPrefs.MasterVolume = v; RefreshVol(); });
+
             Button invert = null, vibrate = null;
-            invert = UiFactory.MenuButton("InvertY", panel, new Vector2(0, -60), new Vector2(600, 90), "", () =>
+            invert = UiFactory.MenuButton("InvertY", panel, new Vector2(0, -90), new Vector2(600, 90), "", () =>
             {
                 ControlSettings.InvertY = !ControlSettings.InvertY;
                 invert.GetComponentInChildren<Text>().text = InvertText();
             }, UiTheme.Purple);
             invert.GetComponentInChildren<Text>().text = InvertText();
-            vibrate = UiFactory.MenuButton("Vibration", panel, new Vector2(0, -170), new Vector2(600, 90), "", () =>
+            vibrate = UiFactory.MenuButton("Vibration", panel, new Vector2(0, -200), new Vector2(600, 90), "", () =>
             {
                 ControlSettings.Vibration = !ControlSettings.Vibration;
                 vibrate.GetComponentInChildren<Text>().text = VibrationText();
             }, UiTheme.Purple);
             vibrate.GetComponentInChildren<Text>().text = VibrationText();
 
-            UiFactory.MenuButton("Leave", panel, new Vector2(0, -300), new Vector2(600, 100), SessionMode.IsOnline ? "Leave room" : "Leave to title", Leave, new Color(0.55f, 0.18f, 0.3f));
+            UiFactory.MenuButton("Leave", panel, new Vector2(0, -340), new Vector2(600, 100), SessionMode.IsOnline ? "Leave room" : "Leave to title", Leave, new Color(0.55f, 0.18f, 0.3f));
             return dim;
         }
 
@@ -286,11 +296,6 @@ namespace Shift.UI
                 _interactProgress.fillAmount = _interactor.HoldProgress01;
             }
 
-            if (_interactor != null && !_interactor.enabled)
-            {
-                _interactButton.gameObject.SetActive(false);
-                _interactPrompt.text = string.Empty;
-            }
 
             if (SelectorOpen) RefreshCopyButton();
             if (_lobbyPanel != null && Time.unscaledTime >= _nextLobbyRefresh) RefreshLobby();
@@ -309,6 +314,13 @@ namespace Shift.UI
             _roleLine.supportRichText = true;
             // Move the toast below the timer.
             ((RectTransform)_toast.transform.parent).anchoredPosition = new Vector2(0, -150);
+
+            var warnRt = UiFactory.Rect("MapWarning", safe, top, top, top, new Vector2(0, -210), new Vector2(1000, 60));
+            _mapWarning = UiFactory.Label(warnRt, "", 40, UiTheme.Amber);
+            _mapWarning.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
+            var zoneRt = UiFactory.Rect("RestrictedZone", safe, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 170), new Vector2(1000, 60));
+            _zoneBanner = UiFactory.Label(zoneRt, "", 34, UiTheme.Danger);
+            _zoneBanner.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
 
             var cross = UiFactory.Rect("Crosshair", safe, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(26, 26));
             UiFactory.Image(cross, new Color(1f, 1f, 1f, 0.85f), UiSprites.Circle, false);
@@ -350,7 +362,7 @@ namespace Shift.UI
         {
             if (_match == null || !_match.InMatch)
             {
-                if (_timer.text.Length > 0) { _timer.text = string.Empty; _roleLine.text = string.Empty; }
+                if (_timer.text.Length > 0) { _timer.text = string.Empty; _roleLine.text = string.Empty; _mapWarning.text = string.Empty; _zoneBanner.text = string.Empty; }
                 SetMatchControls(Team.None, false, MatchPhase.NotStarted);
                 _blind.SetActive(false);
                 _results.SetActive(false);
@@ -366,7 +378,15 @@ namespace Shift.UI
             _timer.color = phase == MatchPhase.Escape ? UiTheme.Orange : UiTheme.Text;
             string roleColor = team == Team.Seeker ? "#FF7A3D" : "#7FE3B0";
             _roleLine.text = phase == MatchPhase.Results ? string.Empty
-                : $"<color={roleColor}>{(team == Team.Seeker ? "SEEKER" : "HIDER")}</color>   ·   {_match.HidersLeft} of {_match.HidersTotal} hiders left";
+                : $"<color={roleColor}>{(team == Team.Seeker ? "SEEKER" : "HIDER")}</color>   ·   {_match.HidersLeft} of {_match.HidersTotal} hiders left"
+                  + (_match.ShrinesTotal > 0 ? $"   ·   shrines {_match.ShrinesLit}/{_match.ShrinesTotal}" : "");
+
+            float warn = _match.MapWarningSeconds;
+            _mapWarning.text = warn >= 0f ? $"The market shifts in {Mathf.CeilToInt(warn)}…" : string.Empty;
+            int warnSecond = warn >= 0f ? Mathf.CeilToInt(warn) : -1;
+            if (warnSecond != _lastWarnSecond && warnSecond > 0) ProceduralSfx.Play2D(ProceduralSfx.Warning, 0.6f);
+            _lastWarnSecond = warnSecond;
+            _zoneBanner.text = team == Team.Hider && _match.LocalInRestrictedZone ? "Restricted area: scanners can sense you here" : string.Empty;
 
             bool blind = team == Team.Seeker && phase == MatchPhase.Hiding;
             _blind.SetActive(blind);
@@ -388,8 +408,13 @@ namespace Shift.UI
             if (phase != _lastMatchPhase)
             {
                 if (phase == MatchPhase.Hiding) ShowToast(team == Team.Seeker ? "You are a SEEKER. Wait…" : "You are a HIDER. Hide!");
-                else if (phase == MatchPhase.Hunting) ShowToast(team == Team.Seeker ? "Go find them!" : "The seekers are coming");
-                else if (phase == MatchPhase.Escape) ShowToast("The gate is OPEN. Escape north!");
+                else if (phase == MatchPhase.Hunting) { ShowToast(team == Team.Seeker ? "Go find them!" : "The seekers are coming"); ProceduralSfx.Play2D(ProceduralSfx.Horn, 0.8f); }
+                else if (phase == MatchPhase.Escape) { ShowToast("The gate is OPEN. Escape north!"); ProceduralSfx.Play2D(ProceduralSfx.Horn, 0.9f); }
+                else if (phase == MatchPhase.Results)
+                {
+                    bool won = (_match.Outcome == MatchOutcome.HidersWin && team == Team.Hider) || (_match.Outcome == MatchOutcome.SeekersWin && team == Team.Seeker);
+                    ProceduralSfx.Play2D(won ? ProceduralSfx.Victory : ProceduralSfx.Defeat, 0.9f);
+                }
                 ControlSettings.Buzz();
                 _lastMatchPhase = phase;
             }
@@ -432,12 +457,17 @@ namespace Shift.UI
         private void BuildLobbyPanel()
         {
             var safe = transform.Find("HudCanvas/SafeArea");
-            var panel = UiFactory.Rect("LobbyPanel", safe, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(170, -30), new Vector2(560, 640));
+            var panel = UiFactory.Rect("LobbyPanel", safe, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(170, -30), new Vector2(560, 760));
             UiFactory.Image(panel, UiTheme.NavyPanel, UiSprites.Rounded);
             var titleRt = UiFactory.Rect("Title", panel, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -16), new Vector2(520, 70));
             _lobbyTitle = UiFactory.Label(titleRt, "Room", 44, UiTheme.Amber);
             var listRt = UiFactory.Rect("Players", panel, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -96), new Vector2(500, 300));
             _lobbyList = UiFactory.Label(listRt, "", 30, UiTheme.Text, TextAnchor.UpperLeft, FontStyle.Normal);
+            _hiderPick = UiFactory.MenuButton("HiderAbility", panel, Vector2.zero, new Vector2(500, 64), "", () => { _lobby?.CycleLocalAbility(Team.Hider); _nextLobbyRefresh = 0f; }, new Color(0.2f, 0.45f, 0.38f));
+            Anchor(_hiderPick, new Vector2(0, 340));
+            _seekerPick = UiFactory.MenuButton("SeekerAbility", panel, Vector2.zero, new Vector2(500, 64), "", () => { _lobby?.CycleLocalAbility(Team.Seeker); _nextLobbyRefresh = 0f; }, new Color(0.5f, 0.25f, 0.18f));
+            Anchor(_seekerPick, new Vector2(0, 264));
+            foreach (var t in new[] { _hiderPick, _seekerPick }) t.GetComponentInChildren<Text>().fontSize = 26;
             _lobbyList.supportRichText = true;
             var statusRt = UiFactory.Rect("Status", panel, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 196), new Vector2(520, 50));
             _lobbyStatus = UiFactory.Label(statusRt, "", 26, UiTheme.TextDim, TextAnchor.MiddleCenter, FontStyle.Normal);
@@ -489,6 +519,8 @@ namespace Shift.UI
 
             bool lobby = phase == LobbyPhase.Lobby;
             _lobbyPanel.SetActive(lobby);
+            _hiderPick.GetComponentInChildren<Text>().text = "As hider: " + _lobby.LocalAbilityName(Team.Hider) + "  ▸";
+            _seekerPick.GetComponentInChildren<Text>().text = "As seeker: " + _lobby.LocalAbilityName(Team.Seeker) + "  ▸";
             _readyButton.gameObject.SetActive(lobby);
             _readyLabel.text = _lobby.LocalReady ? "Not ready" : "Ready";
             _startButton.gameObject.SetActive(lobby && _lobby.IsHost);

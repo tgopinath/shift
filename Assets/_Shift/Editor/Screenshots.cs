@@ -22,6 +22,8 @@ namespace Shift.Editor
                 ("map_storage", new Vector3(6f, 4.5f, 6f), new Vector3(28f, 45f, 0f), 60f),
                 ("map_rooftop", new Vector3(-8f, 6f, -6f), new Vector3(28f, 225f, 0f), 60f),
                 ("map_topdown", new Vector3(0f, 60f, 0f), new Vector3(90f, 0f, 0f), 42f),
+                ("character_front", new Vector3(0f, 1.1f, -13.8f), new Vector3(6f, 180f, 0f), 40f),
+                ("map_gate", new Vector3(0f, 3.5f, 14f), new Vector3(12f, 0f, 0f), 60f),
             };
 
             var go = new GameObject("ShotCamera");

@@ -12,8 +12,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 93697b23c261f414cb51e2005da806af, type: 3}
   m_Name: AbilitySet
   m_EditorClassIdentifier: Shift.Abilities::Shift.Abilities.AbilitySet
-  seekerAbility: {fileID: 11400000, guid: 4f05d00c955774986bd83a15a447293c, type: 2}
-  hiderAbility: {fileID: 11400000, guid: 27c3fc1c684314628ab552787194ba64, type: 2}
+  seekerAbilities:
+  - {fileID: 11400000, guid: 4f05d00c955774986bd83a15a447293c, type: 2}
+  - {fileID: 11400000, guid: ab78828efcc6c40cbbb5b9ab97e499cc, type: 2}
+  - {fileID: 11400000, guid: 4da46e5ac6f8b44198d010ffcea03251, type: 2}
+  hiderAbilities:
+  - {fileID: 11400000, guid: 27c3fc1c684314628ab552787194ba64, type: 2}
+  - {fileID: 11400000, guid: f67542f26dca5430c8f3e7831a0622f5, type: 2}
+  - {fileID: 11400000, guid: a1cc8f419017540508dcdded5d0f99df, type: 2}
   captureRange: 3
   captureRadius: 0.35
   captureMissCooldownSeconds: 1.5

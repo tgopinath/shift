@@ -3,6 +3,7 @@ using Fusion;
 using Shift.Abilities;
 using Shift.Core;
 using Shift.Detection;
+using Shift.Maps;
 using Shift.Disguise;
 using Shift.Match;
 using Shift.Movement;
@@ -37,6 +38,10 @@ namespace Shift.Networking.Fusion
         [Networked] public byte Captures { get; set; }
         [Networked] public int AbilityReadyTick { get; set; }
         [Networked] public int CaptureReadyTick { get; set; }
+        [Networked] public AbilityKind HiderLoadout { get; set; }
+        [Networked] public AbilityKind SeekerLoadout { get; set; }
+        [Networked] public int FrozenUntilTick { get; set; }
+        [Networked] public int BoostUntilTick { get; set; }
 
         // Simulation state (rolled back during prediction)
         [Networked] private ushort PrevButtons { get; set; }
@@ -58,12 +63,19 @@ namespace Shift.Networking.Fusion
         private GameObject _humanVisual, _disguiseVisual;
         private int _renderedDisguise = -1;
         private bool _renderedOut;
+        private CharacterAnimator _character;
+        private int _renderedOutcome;
 
         public PlayerRoot Root => _root;
+        /// <summary>Camera yaw from the latest simulated input (host: aims the Decoy).</summary>
+        public float LastInputYaw { get; private set; }
         public int PlayerId => Object != null ? Object.InputAuthority.PlayerId : -1;
         public bool IsLocal => Object != null && Object.HasInputAuthority;
         public bool IsOut => Captured || Escaped;
         public bool IsActiveHider => Team == Team.Hider && !IsOut;
+        public bool IsMovingNow => _motor != null && _motor.IsMoving;
+        public bool IsFrozen => Runner != null && (int)Runner.Tick < FrozenUntilTick;
+        public AbilityKind Loadout(Team team) => team == Team.Seeker ? SeekerLoadout : HiderLoadout;
 
         private void Awake()
         {
@@ -75,6 +87,7 @@ namespace Shift.Networking.Fusion
             var h = transform.Find("HumanVisual");
             var d = transform.Find("DisguiseVisual");
             _humanVisual = h != null ? h.gameObject : null;
+            _character = h != null ? h.GetComponent<CharacterAnimator>() : null;
             _disguiseVisual = d != null ? d.gameObject : null;
         }
 
@@ -84,10 +97,12 @@ namespace Shift.Networking.Fusion
             _root.InputEnabled = false;
             _root.SetClock(new RunnerClock(Runner));
             _disguise.PresentationDriven = true;
-            // Doors and shrines aren't networked yet, so interaction stays offline-only.
-            if (_interactor != null) _interactor.enabled = false;
+            // Interactions run in the simulation; doors and shrines change only when the host
+            // accepts the request (MapNet.Authority = SessionState), so predicting clients can't desync them.
             // A generic name: object names must not hint at who is who.
             name = "NetworkPlayer";
+
+            if (_character != null) _character.SetColor(CharacterAnimator.Palette[Mathf.Abs(PlayerId) % CharacterAnimator.Palette.Length]);
 
             All.Add(this);
             All.Sort((a, b) => a.PlayerId.CompareTo(b.PlayerId));
@@ -123,6 +138,12 @@ namespace Shift.Networking.Fusion
             }
 
             var pi = ApplyRoleRules(input.ToPlayerInput(), phase, inMatch);
+            if (inMatch && IsFrozen)
+            {
+                pi.Move = Vector2.zero;
+                pi.Buttons &= ~(PlayerButtons.Jump | PlayerButtons.Disguise | PlayerButtons.Ability | PlayerButtons.Interact);
+            }
+            _motor.BonusMultiplier = inMatch && (int)Runner.Tick < BoostUntilTick ? 1.6f : 1f;
 
             _motor.SetState(new PlayerMotor.State
             {
@@ -145,6 +166,7 @@ namespace Shift.Networking.Fusion
             DisguiseReadyTick = _disguise.CooldownReadyTick;
             PrevButtons = (ushort)pi.Buttons;
 
+            LastInputYaw = pi.Yaw;
             if (Object.HasStateAuthority && Runner.IsForward && inMatch)
                 HostMatchActions(session, phase, pi, edges, disguiseBefore != DisguiseId);
         }
@@ -184,7 +206,10 @@ namespace Shift.Networking.Fusion
 
             if (Team == Team.Hider)
             {
-                var cue = SuspicionTracker.Evaluate(_motor.IsRunning, _motor.JumpedThisStep, _motor.IsMoving, _disguise.IsDisguised, transformed, false);
+                var cue = SuspicionTracker.Evaluate(_motor.IsRunning, _motor.JumpedThisStep, _motor.IsMoving, _disguise.IsDisguised, transformed,
+                    _interactor != null && _interactor.UsedThisStep);
+                var director = MapEventDirector.Instance;
+                if (director != null && director.InRestrictedZone(transform.position)) cue |= SuspicionCue.RestrictedZone;
                 session.Suspicion.Report(PlayerId, cue, tick);
 
                 if (phase == MatchPhase.Escape && session.Gate != null && session.Gate.Contains(transform.position))
@@ -199,7 +224,7 @@ namespace Shift.Networking.Fusion
 
             if (edges.WasPressed(PlayerButtons.Ability) && tick >= AbilityReadyTick)
             {
-                var ability = set != null ? set.For(Team) : null;
+                var ability = set != null ? set.For(Team, Loadout(Team)) : null;
                 if (ability != null) HostUseAbility(session, ability, set, tick);
             }
         }
@@ -220,12 +245,19 @@ namespace Shift.Networking.Fusion
             System.Array.Sort(Hits, 0, n, HitDistance.Instance);
 
             NetworkPlayer target = null;
+            DecoyProp decoyHit = null;
             Vector3 point = default;
             for (int i = 0; i < n; i++)
             {
                 var h = Hits[i];
                 if (h.collider == null || h.collider.gameObject == gameObject) continue; // own body
                 if (h.distance <= 0f && h.point == Vector3.zero) continue;              // started inside
+                var decoy = h.collider.GetComponentInParent<DecoyProp>();
+                if (decoy != null)
+                {
+                    if (CaptureRules.InReach(transform.position, h.point, range)) { decoyHit = decoy; }
+                    break;
+                }
                 var p = h.collider.GetComponentInParent<NetworkPlayer>();
                 if (p == null) break;            // world geometry first: blocked
                 if (p.IsOut) continue;           // not physically present
@@ -239,10 +271,16 @@ namespace Shift.Networking.Fusion
                        && CaptureRules.InReach(transform.position, point, range)
                        && !SmokeCloud.Blocks(eye, point);
 
+            if (decoyHit != null)
+            {
+                decoyHit.HostPop();
+                SendNotice("It was a decoy!", decoyHit.transform.position);
+            }
             float cd = hit ? (set != null ? set.captureHitCooldownSeconds : 0.5f) : (set != null ? set.captureMissCooldownSeconds : 1.5f);
             CaptureReadyTick = tick + Ticks.FromSeconds(cd, Runner.TickRate);
             if (!hit)
             {
+                if (decoyHit != null) return;
                 if (Object.HasInputAuthority) ShowCaptureMissed();
                 else RPC_CaptureMissed();
                 return;
@@ -274,12 +312,63 @@ namespace Shift.Networking.Fusion
                             Suspicious = session.Suspicion.IsSuspicious(p.PlayerId, tick, memory),
                         });
                     }
+                    foreach (var d in DecoyProp.Active)
+                        if (d != null) Candidates.Add(new ScanCandidate { PlayerId = -1, Position = d.transform.position, Active = true, Suspicious = d.IsMoving });
                     int count = EchoScan.Select(transform.position, ability.radius, Candidates, ability.fuzz, (uint)(tick * 7919 + PlayerId), Pings);
                     RPC_ScanPulse(transform.position, ability.radius);
                     // The host's own player is its own input authority: deliver directly, not via RPC.
                     if (Object.HasInputAuthority) ShowScanPings(count, Pings, ability.durationSeconds);
                     else RPC_ScanPings(count, Pings[0], Pings[1], Pings[2], Pings[3], Pings[4], Pings[5], ability.durationSeconds);
                     Debug.Log($"[SHIFT] {DisplayName} scanned: {count} ping(s)");
+                    break;
+                }
+                case AbilityKind.SpeedBoost:
+                    BoostUntilTick = tick + Ticks.FromSeconds(ability.durationSeconds, Runner.TickRate);
+                    session.Suspicion.Report(PlayerId, SuspicionCue.Running, tick);
+                    break;
+                case AbilityKind.Decoy:
+                {
+                    var content = Resources.Load<NetworkContent>(NetworkContent.ResourcePath);
+                    if (content == null || content.decoyPrefab == null) break;
+                    float yaw = transform.eulerAngles.y;
+                    Vector3 dir = Quaternion.Euler(0f, LastInputYaw, 0f) * Vector3.forward;
+                    Vector3 start = transform.position + dir * 0.9f;
+                    byte disguise = DisguiseId;
+                    int expire = tick + Ticks.FromSeconds(ability.durationSeconds, Runner.TickRate);
+                    Runner.Spawn(content.decoyPrefab, start, Quaternion.identity, null, (runner, obj) =>
+                    {
+                        var dp = obj.GetComponent<DecoyProp>();
+                        dp.DisguiseId = disguise;
+                        dp.Start = start;
+                        dp.Direction = dir;
+                        dp.Yaw = yaw;
+                        dp.StartTick = tick;
+                        dp.ExpireTick = expire;
+                    });
+                    break;
+                }
+                case AbilityKind.FreezeTrap:
+                case AbilityKind.MotionDetector:
+                {
+                    var content = Resources.Load<NetworkContent>(NetworkContent.ResourcePath);
+                    if (content == null || content.devicePrefab == null) break;
+                    Vector3 at = transform.position;
+                    var kind = ability.kind;
+                    var owner = Object.InputAuthority;
+                    float radius = ability.radius, effect = ability.durationSeconds;
+                    int armed = tick + Ticks.FromSeconds(1f, Runner.TickRate);
+                    int expire = tick + Ticks.FromSeconds(kind == AbilityKind.FreezeTrap ? 40f : 45f, Runner.TickRate);
+                    Runner.Spawn(content.devicePrefab, at, Quaternion.identity, null, (runner, obj) =>
+                    {
+                        var dev = obj.GetComponent<PlacedDevice>();
+                        dev.Kind = kind;
+                        dev.Owner = owner;
+                        dev.Position = at;
+                        dev.Radius = radius;
+                        dev.EffectSeconds = effect;
+                        dev.ArmedTick = armed;
+                        dev.ExpireTick = expire;
+                    });
                     break;
                 }
                 case AbilityKind.SmokeBomb:
@@ -317,6 +406,8 @@ namespace Shift.Networking.Fusion
             Captures = 0;
             AbilityReadyTick = 0;
             CaptureReadyTick = 0;
+            FrozenUntilTick = 0;
+            BoostUntilTick = 0;
             DisguiseId = 0;
             DisguiseReadyTick = 0;
             HostTeleport(position, rotation);
@@ -342,6 +433,13 @@ namespace Shift.Networking.Fusion
 
         public override void Render()
         {
+            // End-of-match poses: winners celebrate, losers slump.
+            var session = SessionState.Instance;
+            int outcome = 0;
+            if (session != null && session.Match == MatchPhase.Results && Team != Team.None)
+                outcome = (session.Outcome == MatchOutcome.HidersWin) == (Team == Team.Hider) ? 1 : -1;
+            if (outcome != _renderedOutcome && _character != null) { _character.SetOutcome(outcome); _renderedOutcome = outcome; }
+
             bool outNow = IsOut;
             if (outNow != _renderedOut)
             {
@@ -378,9 +476,47 @@ namespace Shift.Networking.Fusion
             Ready = ready;
         }
 
+        [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+        public void RPC_SetLoadout(Team team, AbilityKind kind)
+        {
+            var session = SessionState.Instance;
+            if (session != null && session.Phase != LobbyPhase.Lobby) return; // pick in the lobby only
+            if (team == Team.Seeker) SeekerLoadout = kind;
+            else if (team == Team.Hider) HiderLoadout = kind;
+        }
+
+        /// <summary>Host: a short message (and optional ping) to this player only.</summary>
+        public void SendNotice(string message, Vector3 where)
+        {
+            if (Object.HasInputAuthority) ShowNotice(message, where);
+            else RPC_Notice(message, where);
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.InputAuthority)]
+        private void RPC_Notice(string message, Vector3 where) => ShowNotice(message, where);
+
+        private void ShowNotice(string message, Vector3 where)
+        {
+            _root.Say(message);
+            var content = Resources.Load<NetworkContent>(NetworkContent.ResourcePath);
+            Fx.Ping(where, 1.5f, content != null ? content.fxMaterial : null);
+            NoticesReceived++;
+        }
+
+        /// <summary>Notices received (decoy, trap, sensor); used by tests.</summary>
+        public int NoticesReceived { get; private set; }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        public void RPC_Frozen(float seconds)
+        {
+            Shift.Audio.ProceduralSfx.PlayAt(Shift.Audio.ProceduralSfx.Error, transform.position, 0.8f);
+            if (Object.HasInputAuthority) _root.Say($"Frozen for {seconds:0} s!");
+        }
+
         [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
         private void RPC_Captured(int targetPlayerId, Vector3 where)
         {
+            if (_character != null) _character.PlayCapture();
             Shift.Audio.ProceduralSfx.PlayAt(Shift.Audio.ProceduralSfx.Thud, where, 1f);
             Shift.Audio.ProceduralSfx.PlayAt(Shift.Audio.ProceduralSfx.Chime, where, 0.6f);
             CaptureMade?.Invoke(this, targetPlayerId);
@@ -391,6 +527,7 @@ namespace Shift.Networking.Fusion
 
         private void ShowCaptureMissed()
         {
+            if (_character != null) _character.PlayCapture();
             Shift.Audio.ProceduralSfx.PlayAt(Shift.Audio.ProceduralSfx.Error, transform.position, 0.5f);
             _root.Say("Nothing there");
         }

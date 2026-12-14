@@ -278,6 +278,23 @@ namespace Shift.Networking.Fusion
                 if (p.IsLocal) p.RPC_SetReady(ready);
         }
 
+        public string LocalAbilityName(Team team)
+        {
+            var p = LocalPlayer();
+            var set = _content != null ? _content.abilities : null;
+            var a = set != null ? set.For(team, p != null ? p.Loadout(team) : Shift.Abilities.AbilityKind.None) : null;
+            return a != null ? a.displayName : "-";
+        }
+
+        public void CycleLocalAbility(Team team)
+        {
+            var p = LocalPlayer();
+            var set = _content != null ? _content.abilities : null;
+            if (p == null || set == null) return;
+            var current = set.For(team, p.Loadout(team));
+            p.RPC_SetLoadout(team, set.Next(team, current != null ? current.kind : Shift.Abilities.AbilityKind.None));
+        }
+
         public bool CanStart(out string reason)
         {
             if (!IsHost) { reason = "Only the host can start"; return false; }
@@ -336,14 +353,16 @@ namespace Shift.Networking.Fusion
         {
             get
             {
-                var a = _content != null && _content.abilities != null ? _content.abilities.For(LocalTeam) : null;
+                var p = LocalPlayer();
+                var a = _content != null && _content.abilities != null && p != null ? _content.abilities.For(LocalTeam, p.Loadout(LocalTeam)) : null;
                 return a != null ? a.displayName : string.Empty;
             }
         }
 
         public float AbilityReady01 => Readiness(p => p.AbilityReadyTick, () =>
         {
-            var a = _content != null && _content.abilities != null ? _content.abilities.For(LocalTeam) : null;
+            var p = LocalPlayer();
+            var a = _content != null && _content.abilities != null && p != null ? _content.abilities.For(LocalTeam, p.Loadout(LocalTeam)) : null;
             return a != null ? a.cooldownSeconds : 1f;
         });
 
@@ -375,6 +394,31 @@ namespace Shift.Networking.Fusion
             }
             _spectating = next ?? first;
         }
+
+        public float MapWarningSeconds
+        {
+            get
+            {
+                var s = SessionState.Instance;
+                if (s == null || _runner == null || s.NextMapEventTick <= 0) return -1f;
+                int t = _runner.Tick;
+                if (t < s.NextMapWarnTick || t >= s.NextMapEventTick) return -1f;
+                return (s.NextMapEventTick - t) / (float)_runner.TickRate;
+            }
+        }
+
+        public bool LocalInRestrictedZone
+        {
+            get
+            {
+                var p = LocalPlayer();
+                var d = Shift.Maps.MapEventDirector.Instance;
+                return p != null && d != null && !p.IsOut && d.InRestrictedZone(p.transform.position);
+            }
+        }
+
+        public int ShrinesLit => SessionState.Instance != null ? SessionState.Instance.ShrinesLit : 0;
+        public int ShrinesTotal => Shift.Maps.MapEventDirector.Instance != null ? Shift.Maps.MapEventDirector.Instance.Shrines.Count : 0;
 
         public void GetResults(List<ResultRow> into)
         {

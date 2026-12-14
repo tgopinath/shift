@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-14 (Phase 4)
+Last updated: 2026-12-14 (Phase 5)
 
 | Phase | State |
 |---|---|
@@ -8,7 +8,7 @@ Last updated: 2026-12-14 (Phase 4)
 | 2 — Single-player prototype | **Done (v0.2.0)**: verified by automated tests and rendered screenshots; not yet run on a phone |
 | 3 — Multiplayer foundation | **Done (v0.3.0)**: two-instance test passes against Photon Cloud; not yet tried on phones |
 | 4 — Complete gameplay | **Done (v0.4.0)**: full match verified by the two-instance test; not yet tried on phones |
-| 5 — Content | Not started |
+| 5 — Content | **Done (v0.5.0)**: map events, networked doors/shrines, 6 abilities, audio, animated character; verified by tests; Blender prop art and baked lighting deferred |
 | 6 — UI and progression | Not started |
 | 7 — Optimisation and release | Not started |
 
@@ -93,6 +93,24 @@ Defaults used while D2/D3 are open: match **45 s hide + 4 min hunt + 45 s escape
 Hidden-information limits in Host Mode (to fix before a public competitive release, Phase 7):
 - Every client still receives every player's transform and team (Fusion replicates them); a modified client could locate disguised players. Area of Interest and dedicated servers are the planned mitigation.
 - Disguise IDs are replicated (needed to draw the prop). They don't reveal which props are players by themselves, but combined with the above they do.
+
+## Phase 5 — Content ✅ (v0.5.0)
+
+- **Dynamic map events** (`MapEventDirector`, every 60 s of the hunt, 5 s warning with beeps and an on-screen countdown):
+  - **Lighting shift**: street lights flicker and dim to 18% (moonlight too), or come back.
+  - **Moving stalls**: the 12 stalls slide 1.2 m in alternate directions with the props beside them, opening some gaps and closing others (the cross alley narrows to 1.6 m). When they settle, the host moves anyone left inside geometry to the nearest walkable spot.
+  - **Door shift**: doors flip, except a door with a player in its swing, which stays open.
+  - **Restricted zone**: a red-lit area (storage room → café → rooftop → east alley). Hiders standing in it count as suspicious, so scanners find them.
+  - Which event happens is a pure function of (index, match seed): the host networks only how many have fired, and every peer plays the same one. Late joiners catch up instantly. Offline, the director cycles events by itself.
+- **Networked doors and shrines**: `DoorMask` / `ShrineMask` on `SessionState`. Interactions run in the simulation, but only the host's request changes the mask (`MapNet.Authority`), so prediction can't desync them. Shrines are counted in the HUD ("shrines 1/3"). D3 isn't decided yet, so they don't affect winning.
+- **All six abilities** with a lobby **loadout picker** (one per team, chosen before the match):
+  - Seeker: **Echo Scanner**, **Freeze Trap** (placed, arms after 1 s, freezes the first hider for 3 s, visible to seekers only), **Motion Detector** (placed, 5 m, tells its owner "motion near your sensor" without saying who or where exactly, seekers only).
+  - Hider: **Smoke Bomb**, **Decoy** (a copy of your current disguise shuffles 4 m forward and sits for 15 s; grabbing it wastes the seeker's catch, and scanners see it while it moves), **Speed Boost** (×1.6 for 3 s, counts as running).
+- **Audio** (all synthesised until real recordings): looping market ambience, footsteps (louder running), prop scrapes when moving disguised, jump and landing, map-warning beeps, phase horns, victory and defeat stingers, plus the existing transform, scan, capture and door sounds. Master volume slider in the menu.
+- **Character**: a stylized market runner modelled in **Blender from a script** (`Blender/make_character.py`: bean body, round face with eyes, cap, vendor scarf, mitten hands, shoes; about 1,300 faces), imported as FBX. `CharacterBuilder` generates **9 animation clips** from the rest pose (idle, walk, run, jump, fall, capture lunge, victory hop, defeat slump, transform pop) and an **Animator Controller** with a speed blend tree and jump/fall/action/outcome states. `CharacterAnimator` drives it from actual motion, so it works for remote players too. Each player gets a body colour from an 8-colour palette.
+- **Art pass**: festoon light strings with coloured bulbs across the street, warmer ambient light.
+
+Deferred to Phase 7 (performance work): **baked lighting** (map events change lights at runtime, so the street lights stay realtime), and **Blender-modelled props** (the 10 disguises and stalls are still primitive-built low-poly).
 
 ## Open decisions
 - **D2 match length**: default kept at 45 + 240 + 45 = 5 min 30 s (one field in `DefaultMatchSettings`).

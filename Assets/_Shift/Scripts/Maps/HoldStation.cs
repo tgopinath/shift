@@ -21,6 +21,7 @@ namespace Shift.Maps
         private MaterialPropertyBlock _mpb;
 
         public bool IsActive { get; private set; }
+        public int Index { get; set; } = -1;
         public string Prompt => IsActive ? displayName + " (lit)" : "Hold to light " + displayName.ToLowerInvariant();
         public InteractionKind Kind => InteractionKind.Hold;
         public float HoldSeconds => holdSeconds;
@@ -47,8 +48,17 @@ namespace Shift.Maps
         public void Interact(PlayerRoot player)
         {
             if (IsActive) return;
-            IsActive = true;
+            if (MapNet.Authority != null && Index >= 0) { MapNet.Authority.RequestShrine(Index); return; }
+            SetActive(true);
+        }
+
+        /// <summary>Applies the lit state (offline directly, online from the networked mask).</summary>
+        public void SetActive(bool active)
+        {
+            if (active == IsActive) return;
+            IsActive = active;
             ApplyVisual();
+            if (!active) return;
             ProceduralSfx.PlayAt(ProceduralSfx.Chime, transform.position, 0.9f);
             Activated?.Invoke(this);
         }

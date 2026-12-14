@@ -40,6 +40,10 @@ namespace Shift.Networking
         void StartMatch();
         /// <summary>Host only: clears teams and ready flags.</summary>
         void ReturnToLobby();
+        /// <summary>The local player's chosen ability for a team (display name).</summary>
+        string LocalAbilityName(Team team);
+        /// <summary>Picks the next ability for a team (lobby only).</summary>
+        void CycleLocalAbility(Team team);
     }
 
     /// <summary>Pure rule for when the host may start: enough players, all ready.</summary>

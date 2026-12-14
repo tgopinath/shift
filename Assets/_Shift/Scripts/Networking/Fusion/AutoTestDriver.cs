@@ -114,6 +114,11 @@ namespace Shift.Networking.Fusion
             float moved = (remote.transform.position - start).magnitude;
             Check("lobbySync", moved > 1.5f && remote.DisguiseId == 1, $"moved {moved:0.00} m, disguise {remote.DisguiseId}");
 
+            // Host opens the storage door; the client checks it sees it open.
+            SessionState.Instance.RequestDoor(0, true);
+            yield return new WaitForSecondsRealtime(0.5f);
+            Check("hostDoorOpen", Shift.Maps.MapEventDirector.Instance != null && Shift.Maps.MapEventDirector.Instance.Doors[0].IsOpen);
+
             // ---- Match 1: host seeks and catches ----
             net.SetLocalReady(true);
             yield return WaitUntil(() => net.CanStart(out _), 30f);
@@ -128,6 +133,7 @@ namespace Shift.Networking.Fusion
             yield return new WaitForSecondsRealtime(1.5f);
             Collector.Override = new RawInput();
             Check("seekerFrozenWhileHiding", (me.transform.position - frozenAt).magnitude < 0.05f);
+            Check("hiderDecoySpawned", DecoyProp.Active.Count > 0, $"loadout {remote.HiderLoadout}");
             yield return WaitUntil(() => Phase == MatchPhase.Hunting, 10f);
             Check("huntingStarted", Phase == MatchPhase.Hunting);
 
@@ -171,6 +177,7 @@ namespace Shift.Networking.Fusion
             yield return WaitUntil(() => SmokeCloud.Active.Count > 0, 10f);
             Check("hiderSmokeBombSpawned", SmokeCloud.Active.Count > 0);
             yield return WaitUntil(() => Phase == MatchPhase.Escape, 45f);
+            Check("mapEventsFired", SessionState.Instance.MapEventsFired >= 2, $"{SessionState.Instance.MapEventsFired} events");
             Check("escapePhase", Phase == MatchPhase.Escape && SessionState.Instance.Gate != null && SessionState.Instance.Gate.IsOpen);
             yield return WaitUntil(() => remote.Escaped || Phase == MatchPhase.Results, 20f);
             Check("hiderEscaped", remote.Escaped);
@@ -236,10 +243,19 @@ namespace Shift.Networking.Fusion
             yield return WaitUntil(() => me.DisguiseId == 1, 5f);
             Check("lobbyMoveAndDisguise", moved > 1.5f && me.DisguiseId == 1, $"moved {moved:0.00} m");
 
+            yield return WaitUntil(() => Shift.Maps.MapEventDirector.Instance != null && Shift.Maps.MapEventDirector.Instance.Doors[0].IsOpen, 20f);
+            Check("sawHostOpenDoor", Shift.Maps.MapEventDirector.Instance.Doors[0].IsOpen);
+
+            // Pick Decoy as the hider ability (Smoke → Decoy).
+            FusionNetworkService.Instance.CycleLocalAbility(Team.Hider);
+            yield return WaitUntil(() => me.HiderLoadout == Shift.Abilities.AbilityKind.Decoy, 5f);
+            Check("loadoutDecoy", me.HiderLoadout == Shift.Abilities.AbilityKind.Decoy);
+
             // ---- Match 1: hide as a barrel and stay still ----
             net.SetLocalReady(true);
             yield return WaitUntil(() => Phase == MatchPhase.Hiding, 60f);
             Check("match1HiderRole", me.Team == Team.Hider);
+            yield return Press(PlayerButtons.Ability); // decoy
             yield return new WaitForSecondsRealtime(0.5f);
             yield return Press(PlayerButtons.Disguise, 1); // disguises reset at match start
             yield return WaitUntil(() => me.DisguiseId == 1, 3f);
@@ -255,12 +271,23 @@ namespace Shift.Networking.Fusion
             yield return WaitUntil(() => Phase == MatchPhase.NotStarted, 10f);
             Check("revivedInLobby", !me.Captured && me.Team == Team.None);
 
+            // Back to Smoke Bomb for match 2 (Decoy → Speed Boost → Smoke Bomb).
+            FusionNetworkService.Instance.CycleLocalAbility(Team.Hider);
+            yield return WaitUntil(() => me.HiderLoadout == Shift.Abilities.AbilityKind.SpeedBoost, 5f);
+            FusionNetworkService.Instance.CycleLocalAbility(Team.Hider);
+            yield return WaitUntil(() => me.HiderLoadout == Shift.Abilities.AbilityKind.SmokeBomb, 5f);
+            Check("loadoutBackToSmoke", me.HiderLoadout == Shift.Abilities.AbilityKind.SmokeBomb);
+
             // ---- Match 2: run to the gate and escape when it opens ----
             net.SetLocalReady(true);
             yield return WaitUntil(() => Phase == MatchPhase.Hiding, 30f);
             yield return Press(PlayerButtons.Ability); // smoke bomb
             Collector.Override = new RawInput { Move = new Vector2(0f, 1f) }; // run north up the street
             yield return WaitUntil(() => Phase == MatchPhase.Escape, 45f);
+            var director = Shift.Maps.MapEventDirector.Instance;
+            yield return new WaitForSecondsRealtime(0.3f);
+            Check("mapEventsAppliedOnClient", director != null && director.Applied == SessionState.Instance.MapEventsFired && director.Applied >= 2,
+                director != null ? $"{director.Applied} applied / {SessionState.Instance.MapEventsFired} fired" : "no director");
             yield return WaitUntil(() => me.Escaped || Phase == MatchPhase.Results, 15f);
             Collector.Override = new RawInput();
             Check("escaped", me.Escaped, $"z {me.transform.position.z:0.0}");

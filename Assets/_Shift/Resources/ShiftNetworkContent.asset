@@ -21,4 +21,6 @@ MonoBehaviour:
   matchSettings: {fileID: 11400000, guid: 383582072a84d4e02bb3f8c83d5a498d, type: 2}
   abilities: {fileID: 11400000, guid: db79ba56218684c95ac1c69d088474ad, type: 2}
   smokePrefab: {fileID: 5680065121508559321, guid: 0b3b8525b36064a4e88dc88f019979c6, type: 3}
+  devicePrefab: {fileID: 4385790339847531201, guid: ba0928c54be4d4353bc57ad10d3e1d8c, type: 3}
+  decoyPrefab: {fileID: 2781980216844774256, guid: 6c57fbdb0e4194e8d8b10d2adcb8d15a, type: 3}
   fxMaterial: {fileID: 2100000, guid: 4eb4d583601e04c03afe6392f46b3e9c, type: 2}

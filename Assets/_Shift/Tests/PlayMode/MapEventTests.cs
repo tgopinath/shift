@@ -1,0 +1,100 @@
+using System.Collections;
+using NUnit.Framework;
+using Shift.Maps;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace Shift.Tests
+{
+    /// <summary>Night Bazaar dynamic events, played offline in the real scene.</summary>
+    public class MapEventTests
+    {
+        private MapEventDirector _d;
+
+        [UnitySetUp]
+        public IEnumerator SetUp()
+        {
+            yield return SceneManager.LoadSceneAsync("NightBazaar", LoadSceneMode.Single);
+            yield return null;
+            _d = Object.FindAnyObjectByType<MapEventDirector>();
+            Assert.IsNotNull(_d, "Map needs a MapEventDirector");
+        }
+
+        [Test]
+        public void KindFor_IsDeterministic_AndCoversAllKindsInFirstFour()
+        {
+            var seen = new System.Collections.Generic.HashSet<MapEventKind>();
+            for (int i = 0; i < 4; i++)
+            {
+                Assert.AreEqual(MapEventDirector.KindFor(i, 77), MapEventDirector.KindFor(i, 77));
+                seen.Add(MapEventDirector.KindFor(i, 77));
+            }
+            Assert.AreEqual(4, seen.Count);
+        }
+
+        [UnityTest]
+        public IEnumerator LightingShift_DimsTheStreetAndBack()
+        {
+            var light = GameObject.Find("StreetLight").GetComponent<Light>();
+            float before = light.intensity;
+            _d.Play(0, MapEventKind.LightingShift, instant: false);
+            yield return new WaitForSeconds(2.2f);
+            Assert.IsTrue(_d.LightsDim);
+            Assert.Less(light.intensity, before * 0.5f);
+            _d.Play(1, MapEventKind.LightingShift, instant: true);
+            yield return null;
+            Assert.AreEqual(before, light.intensity, 0.01f);
+        }
+
+        [UnityTest]
+        public IEnumerator MovingStalls_SlideTogetherWithTheirProps_ThenSettle()
+        {
+            var stall = GameObject.Find("Stall_W_-15").transform;
+            var prop = stall.GetComponentInChildren<Shift.Disguise.DisguiseProp>();
+            Assert.IsNotNull(prop, "Stall props ride with the stall");
+            Vector3 s0 = stall.position, p0 = prop.transform.position;
+            bool settled = false;
+            _d.GeometrySettled += () => settled = true;
+            _d.Play(0, MapEventKind.MovingStalls, instant: false);
+            Assert.IsTrue(_d.StallsMoving);
+            yield return new WaitForSeconds(2.8f);
+            Assert.IsTrue(settled, "Settled event fires so the host can free trapped players");
+            Assert.AreEqual(1.2f, Vector3.Distance(stall.position, s0), 0.01f);
+            Assert.AreEqual(stall.position - s0, prop.transform.position - p0);
+            _d.ResetAll();
+            Assert.AreEqual(s0, stall.position);
+        }
+
+        [UnityTest]
+        public IEnumerator DoorShift_TogglesDoorsOffline_AndZoneMoves()
+        {
+            var door = Object.FindAnyObjectByType<Door>();
+            bool open = door.IsOpen;
+            _d.Play(0, MapEventKind.DoorShift, instant: true);
+            yield return null;
+            Assert.AreNotEqual(open, door.IsOpen);
+
+            Assert.AreEqual(-1, _d.ZoneIndex);
+            _d.Play(1, MapEventKind.RestrictedZone, instant: true);
+            Assert.AreEqual(0, _d.ZoneIndex);
+            Assert.IsTrue(_d.InRestrictedZone(new Vector3(16f, 0f, 15f)), "First zone is the storage room");
+            Assert.IsFalse(_d.InRestrictedZone(new Vector3(0f, 0f, -16f)));
+            _d.ResetAll();
+            Assert.AreEqual(-1, _d.ZoneIndex);
+            Assert.AreEqual(0, _d.Applied);
+        }
+
+        [UnityTest]
+        public IEnumerator ApplyUpTo_CatchesUpOnce()
+        {
+            _d.ApplyUpTo(3, 5, instantIfBehind: true);
+            Assert.AreEqual(3, _d.Applied);
+            _d.ApplyUpTo(3, 5, instantIfBehind: true);
+            Assert.AreEqual(3, _d.Applied, "No replays");
+            _d.ApplyUpTo(0, 5, instantIfBehind: true);
+            Assert.AreEqual(0, _d.Applied, "A new match resets");
+            yield return null;
+        }
+    }
+}

@@ -19,6 +19,8 @@ namespace Shift.Networking.Fusion
         public Shift.Match.MatchSettings matchSettings;
         public Shift.Abilities.AbilitySet abilities;
         public GameObject smokePrefab;
+        public GameObject devicePrefab;
+        public GameObject decoyPrefab;
         [Tooltip("Transparent unlit material for scan rings, pings and smoke.")]
         public Material fxMaterial;
     }

@@ -22,6 +22,8 @@ namespace Shift.Editor
         private const string NetPlayerPath = NetPrefabDir + "/NetworkPlayer.prefab";
         private const string SessionPath = NetPrefabDir + "/SessionState.prefab";
         private const string SmokePath = NetPrefabDir + "/SmokeCloud.prefab";
+        private const string DevicePath = NetPrefabDir + "/PlacedDevice.prefab";
+        private const string DecoyPath = NetPrefabDir + "/DecoyProp.prefab";
         private const string AbilityDir = Root + "/ScriptableObjects/Abilities";
         private const string FxMaterialPath = Root + "/Art/Materials/M_AbilityFx.mat";
         private const string ContentPath = Root + "/Resources/" + NetworkContent.ResourcePath + ".asset";
@@ -39,6 +41,8 @@ namespace Shift.Editor
             var netPlayer = BuildNetworkPlayer();
             var session = BuildSessionPrefab();
             var smoke = BuildSmokePrefab();
+            var device = BuildSimplePrefab<PlacedDevice>("PlacedDevice", DevicePath);
+            var decoy = BuildSimplePrefab<DecoyProp>("DecoyProp", DecoyPath);
             var abilities = BuildAbilities();
             var fx = BuildFxMaterial();
 
@@ -56,6 +60,8 @@ namespace Shift.Editor
             content.minPlayersToStart = 2;
             content.matchSettings = AssetDatabase.LoadAssetAtPath<MatchSettings>(ShiftProjectSetup.MatchSettingsPath);
             content.smokePrefab = smoke;
+            content.devicePrefab = device;
+            content.decoyPrefab = decoy;
             content.abilities = abilities;
             content.fxMaterial = fx;
             EditorUtility.SetDirty(content);
@@ -91,6 +97,16 @@ namespace Shift.Editor
             return prefab;
         }
 
+        private static GameObject BuildSimplePrefab<T>(string name, string path) where T : Component
+        {
+            var go = new GameObject(name);
+            go.AddComponent<NetworkObject>();
+            go.AddComponent<T>();
+            var prefab = PrefabUtility.SaveAsPrefabAsset(go, path);
+            Object.DestroyImmediate(go);
+            return prefab;
+        }
+
         private static GameObject BuildSmokePrefab()
         {
             var go = new GameObject("SmokeCloud");
@@ -116,12 +132,16 @@ namespace Shift.Editor
         private static AbilitySet BuildAbilities()
         {
             var echo = Ability("EchoScanner", AbilityKind.EchoScanner, "Echo Scanner", Team.Seeker, 15f, 3f, 10f, 1.5f);
+            var freeze = Ability("FreezeTrap", AbilityKind.FreezeTrap, "Freeze Trap", Team.Seeker, 30f, 3f, 1.2f, 0f);
+            var motion = Ability("MotionDetector", AbilityKind.MotionDetector, "Motion Detector", Team.Seeker, 35f, 0f, 5f, 0f);
             var smoke = Ability("SmokeBomb", AbilityKind.SmokeBomb, "Smoke Bomb", Team.Hider, 25f, 6f, 2.6f, 0f);
+            var decoy = Ability("Decoy", AbilityKind.Decoy, "Decoy", Team.Hider, 30f, 15f, 0f, 0f);
+            var speed = Ability("SpeedBoost", AbilityKind.SpeedBoost, "Speed Boost", Team.Hider, 20f, 3f, 0f, 0f);
             string path = $"{AbilityDir}/AbilitySet.asset";
             var set = AssetDatabase.LoadAssetAtPath<AbilitySet>(path);
             if (set == null) { set = ScriptableObject.CreateInstance<AbilitySet>(); AssetDatabase.CreateAsset(set, path); }
-            set.seekerAbility = echo;
-            set.hiderAbility = smoke;
+            set.seekerAbilities = new System.Collections.Generic.List<AbilityDefinition> { echo, freeze, motion };
+            set.hiderAbilities = new System.Collections.Generic.List<AbilityDefinition> { smoke, decoy, speed };
             EditorUtility.SetDirty(set);
             return set;
         }

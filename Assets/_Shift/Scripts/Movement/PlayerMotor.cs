@@ -24,6 +24,8 @@ namespace Shift.Movement
 
         /// <summary>Multiplies all move speeds (disguises move slower).</summary>
         public float SpeedMultiplier { get; set; } = 1f;
+        /// <summary>Temporary boost from abilities (Speed Boost), on top of the disguise multiplier.</summary>
+        public float BonusMultiplier { get; set; } = 1f;
         public bool CanJump { get; set; } = true;
         /// <summary>When true the body turns to face the move direction; disguised players keep their chosen facing.</summary>
         public bool FaceMoveDirection { get; set; } = true;
@@ -52,7 +54,7 @@ namespace Shift.Movement
 
             // Horizontal
             Vector3 wish = MovementMath.WorldDirection(input.Move, input.Yaw);
-            float target = MovementMath.TargetSpeed(wish.magnitude, input.IsHeld(PlayerButtons.Run), settings, SpeedMultiplier, out bool running);
+            float target = MovementMath.TargetSpeed(wish.magnitude, input.IsHeld(PlayerButtons.Run), settings, SpeedMultiplier * BonusMultiplier, out bool running);
             Vector3 targetVel = wish.sqrMagnitude > 1e-6f ? wish.normalized * target : Vector3.zero;
             _horizontalVelocity = Vector3.MoveTowards(_horizontalVelocity, targetVel, settings.acceleration * dt);
 

@@ -30,6 +30,11 @@ namespace Shift.Networking
         float AbilityReady01 { get; }
         float CaptureReady01 { get; }
         string SpectatingName { get; }
+        /// <summary>Seconds until the next map event while its warning is showing, otherwise negative.</summary>
+        float MapWarningSeconds { get; }
+        bool LocalInRestrictedZone { get; }
+        int ShrinesLit { get; }
+        int ShrinesTotal { get; }
         void SpectateNext();
         void GetResults(List<ResultRow> into);
     }

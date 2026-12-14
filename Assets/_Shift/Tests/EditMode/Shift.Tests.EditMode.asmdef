@@ -15,7 +15,8 @@
     "Shift.SaveSystem",
     "UnityEngine.UI",
     "Shift.Detection",
-    "Shift.Abilities"
+    "Shift.Abilities",
+    "Shift.Audio"
   ],
   "includePlatforms": [
     "Editor"

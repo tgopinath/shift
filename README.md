@@ -8,7 +8,7 @@ A 3D multiplayer prop-hunt game for Android: hiders disguise themselves as objec
 - Multiplayer: Photon Fusion 2.1, **Host Mode**. One player's device is the authority; the same code runs on a dedicated server later.
 - Target: Android 8.0+ (API 26), ARM64, IL2CPP
 
-Current state: **Phase 4 (complete gameplay, v0.4.0)**. Host or join a room, ready up, and play full matches: hiders disguise and hide while seekers wait blindfolded, seekers hunt with the Echo Scanner and catch props, hiders throw smoke and escape through the gate when it opens. Then the results show and everyone returns to the lobby. Art is still greybox (Phase 5). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+Current state: **Phase 5 (content, v0.5.0)**. Full matches in the Night Bazaar, with an animated character, six abilities (pick one per team in the lobby), the market changing every minute (lights, moving stalls, doors, a restricted zone), networked doors and shrines, and synthesised audio. Props and lighting are still simple low-poly; the full UI suite and progression come in Phase 6. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 ## Controls
 
@@ -54,7 +54,7 @@ Close the Unity Editor before running these; batch mode can't open a project the
 Install on a phone (USB debugging on):
 
 ```bash
-~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.4.0-dev.apk
+~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.5.0-dev.apk
 ```
 
 ## Project layout
@@ -68,7 +68,7 @@ Assets/_Shift/
   Scripts/Players      Shift.Players     input model, PlayerRoot, interactions
   Scripts/Movement     Shift.Movement    PlayerMotor, ThirdPersonCamera
   Scripts/Disguise     Shift.Disguise    disguise data, placement checks, DisguiseController
-  Scripts/Maps         Shift.Maps        Door, HoldStation, EscapeGate
+  Scripts/Maps         Shift.Maps        Door, HoldStation, EscapeGate, MapEventDirector
   Scripts/Detection    Shift.Detection   suspicion tracker, Echo Scan selection, capture geometry
   Scripts/Abilities    Shift.Abilities   ability definitions and set
   Scripts/UI           Shift.UI          HUD, touch controls, menus
@@ -79,7 +79,8 @@ Assets/_Shift/
   Scenes/              Bootstrap, MainMenu, Lobby, NightBazaar, Results
   Editor/              setup + build scripts
   Tests/               EditMode, PlayMode
-Blender/               .blend sources (Git LFS)
+Blender/               .blend sources (Git LFS) + make_character.py (rebuilds the character FBX:
+                       Blender -b --factory-startup -P Blender/make_character.py -- <fbx> <blend>)
 Tools/unity.sh         batch-mode helper
 ```
 

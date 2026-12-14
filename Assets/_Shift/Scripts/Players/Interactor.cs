@@ -18,10 +18,13 @@ namespace Shift.Players
 
         public int Order => 300;
         public IInteractable Current { get; private set; }
+        /// <summary>True on the step an interaction was used (a suspicious action for hiders).</summary>
+        public bool UsedThisStep { get; private set; }
         public float HoldProgress01 => _holdTarget != null && _holdTarget.HoldSeconds > 0f ? Mathf.Clamp01(_held / _holdTarget.HoldSeconds) : 0f;
 
         public void Simulate(PlayerRoot player, in PlayerInputData input, in ButtonEdges edges, float dt)
         {
+            UsedThisStep = false;
             Current = FindBest(player);
 
             if (Current == null) { ResetHold(); return; }
@@ -29,7 +32,7 @@ namespace Shift.Players
             if (Current.Kind == InteractionKind.Tap)
             {
                 ResetHold();
-                if (edges.WasPressed(PlayerButtons.Interact)) TryUse(player, Current);
+                if (edges.WasPressed(PlayerButtons.Interact)) UsedThisStep = TryUse(player, Current);
                 return;
             }
 
@@ -48,7 +51,7 @@ namespace Shift.Players
             {
                 var target = _holdTarget;
                 ResetHold();
-                TryUse(player, target);
+                UsedThisStep = TryUse(player, target);
             }
         }
 
@@ -58,10 +61,11 @@ namespace Shift.Players
             _holdTarget = null;
         }
 
-        private static void TryUse(PlayerRoot player, IInteractable target)
+        private static bool TryUse(PlayerRoot player, IInteractable target)
         {
-            if (target.CanInteract(player, out var reason)) target.Interact(player);
-            else player.Say(reason);
+            if (target.CanInteract(player, out var reason)) { target.Interact(player); return true; }
+            player.Say(reason);
+            return false;
         }
 
         private IInteractable FindBest(PlayerRoot player)

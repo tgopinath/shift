@@ -14,6 +14,7 @@ namespace Shift.Detection
         MovingDisguised = 1 << 2,
         Transformed = 1 << 3,
         Interacted = 1 << 4,
+        RestrictedZone = 1 << 5,
     }
 
     /// <summary>

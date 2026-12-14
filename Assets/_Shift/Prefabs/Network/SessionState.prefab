@@ -78,3 +78,8 @@ MonoBehaviour:
   _Outcome: 0
   _Reason: 0
   _HidersAtStart: 0
+  _MapEventsFired: 0
+  _NextMapEventTick: 0
+  _NextMapWarnTick: 0
+  _DoorMask: 0
+  _ShrineMask: 0

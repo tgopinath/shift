@@ -4,6 +4,8 @@ using Shift.Detection;
 using Shift.Maps;
 using Shift.Match;
 using UnityEngine;
+using UnityEngine.AI;
+using Shift.Core;
 
 namespace Shift.Networking.Fusion
 {
@@ -12,7 +14,7 @@ namespace Shift.Networking.Fusion
     /// The host runs the shared <see cref="MatchPhaseMachine"/> and <see cref="WinEvaluator"/>;
     /// clients only read the networked result. Clients never submit victory conditions.
     /// </summary>
-    public sealed class SessionState : NetworkBehaviour
+    public sealed class SessionState : NetworkBehaviour, IMapAuthority
     {
         public static SessionState Instance { get; private set; }
 
@@ -28,10 +30,19 @@ namespace Shift.Networking.Fusion
         [Networked] public OutcomeReason Reason { get; private set; }
         [Networked] public byte HidersAtStart { get; private set; }
 
+        // Map state: events fired this match, the next event's warning, doors and lit shrines.
+        [Networked] public int MapEventsFired { get; private set; }
+        [Networked] public int NextMapEventTick { get; private set; }
+        [Networked] public int NextMapWarnTick { get; private set; }
+        [Networked] public int DoorMask { get; private set; }
+        [Networked] public int ShrineMask { get; private set; }
+
         /// <summary>Host-only, never replicated (it would reveal which props are players).</summary>
         public SuspicionTracker Suspicion { get; } = new SuspicionTracker();
 
         private MatchPhaseMachine _machine;
+        private MatchRules _rules;
+        private MapEventSchedule _schedule;
         private EscapeGate _gate;
 
         public bool InMatch => Match == MatchPhase.Hiding || Match == MatchPhase.Hunting || Match == MatchPhase.Escape;
@@ -39,11 +50,20 @@ namespace Shift.Networking.Fusion
 
         public float SecondsLeft => Runner == null ? 0f : Mathf.Max(0, PhaseEndTick - (int)Runner.Tick) / (float)Runner.TickRate;
 
-        public override void Spawned() => Instance = this;
+        public override void Spawned()
+        {
+            Instance = this;
+            MapNet.Authority = this;
+            var director = MapEventDirector.Instance;
+            if (director != null) director.GeometrySettled += HostFreeTrappedPlayers;
+        }
 
         public override void Despawned(NetworkRunner runner, bool hasState)
         {
             if (Instance == this) Instance = null;
+            if (ReferenceEquals(MapNet.Authority, this)) MapNet.Authority = null;
+            var director = MapEventDirector.Instance;
+            if (director != null) director.GeometrySettled -= HostFreeTrappedPlayers;
         }
 
         // ---------------- host: start / end ----------------
@@ -73,9 +93,12 @@ namespace Shift.Networking.Fusion
             }
 
             Suspicion.Clear();
+            HostResetMap();
             HidersAtStart = (byte)hiders;
             Outcome = MatchOutcome.Undecided;
             Reason = OutcomeReason.None;
+            _rules = rules;
+            _schedule = null;
             _machine = new MatchPhaseMachine(rules, Runner.TickRate);
             _machine.Start(Runner.Tick);
             CopyFromMachine();
@@ -86,6 +109,7 @@ namespace Shift.Networking.Fusion
         {
             if (!Object.HasStateAuthority) return;
             _machine = null;
+            HostResetMap();
             for (int i = 0; i < players.Count; i++)
             {
                 FusionNetworkService.GetSpawnPose(i, out var pos, out var rot);
@@ -106,6 +130,7 @@ namespace Shift.Networking.Fusion
             var status = Count(NetworkPlayer.All);
             _machine.Tick(Runner.Tick, status);
             CopyFromMachine();
+            HostRunMapEvents();
 
             if (_machine.IsResultsOver(Runner.Tick)) HostReturnToLobby(NetworkPlayer.All);
         }
@@ -139,10 +164,119 @@ namespace Shift.Networking.Fusion
             Reason = _machine.Reason;
         }
 
+        // ---------------- host: map ----------------
+
+        private void HostResetMap()
+        {
+            MapEventsFired = 0;
+            NextMapEventTick = 0;
+            NextMapWarnTick = 0;
+            DoorMask = 0;
+            ShrineMask = 0;
+            _schedule = null;
+        }
+
+        /// <summary>Fires each scheduled map event exactly once (the fired count only grows).</summary>
+        private void HostRunMapEvents()
+        {
+            if (_rules == null || HuntingStartTick < 0 || (Match != MatchPhase.Hunting && Match != MatchPhase.Escape))
+            {
+                NextMapEventTick = 0;
+                return;
+            }
+            _schedule ??= MapEventSchedule.FromRules(_rules, HuntingStartTick, Runner.TickRate);
+            int tick = Runner.Tick;
+            while (_schedule.TryGetDue(tick, MapEventsFired - 1, out int index))
+            {
+                MapEventsFired = index + 1;
+                if (MapEventDirector.KindFor(index, (uint)TeamSeed) == MapEventKind.DoorShift) HostFlipDoors();
+                Debug.Log($"[SHIFT] map event {index}: {MapEventDirector.KindFor(index, (uint)TeamSeed)}");
+            }
+            int next = MapEventsFired;
+            if (next < _schedule.Count)
+            {
+                NextMapEventTick = _schedule.FireTick(next);
+                NextMapWarnTick = _schedule.WarningTick(next);
+            }
+            else NextMapEventTick = 0;
+        }
+
+        private void HostFlipDoors()
+        {
+            var director = MapEventDirector.Instance;
+            if (director == null) return;
+            int mask = DoorMask;
+            for (int i = 0; i < director.Doors.Count && i < 31; i++)
+            {
+                bool open = (mask & (1 << i)) != 0;
+                if (open && director.Doors[i] != null && director.Doors[i].SwingBlocked()) continue; // never shut someone in
+                mask ^= 1 << i;
+            }
+            DoorMask = mask;
+        }
+
+        /// <summary>After stalls move, anyone left inside geometry is moved to the nearest walkable spot.</summary>
+        private void HostFreeTrappedPlayers()
+        {
+            if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+            foreach (var p in NetworkPlayer.All)
+            {
+                if (p == null || p.IsOut) continue;
+                var cc = p.GetComponent<CharacterController>();
+                if (cc == null) continue;
+                Vector3 pos = p.transform.position;
+                float r = cc.radius;
+                Vector3 a = pos + Vector3.up * (r + 0.05f), b = pos + Vector3.up * Mathf.Max(r + 0.05f, cc.height - r);
+                if (!Physics.CheckCapsule(a, b, r * 0.9f, ShiftLayers.SolidMask, QueryTriggerInteraction.Ignore)) continue;
+                if (NavMesh.SamplePosition(pos, out var hit, 4f, NavMesh.AllAreas))
+                {
+                    p.HostTeleport(hit.position + Vector3.up * 0.05f, p.transform.rotation);
+                    Debug.Log($"[SHIFT] freed {p.DisplayName} from moving geometry");
+                }
+            }
+        }
+
+        public void RequestDoor(int doorIndex, bool open)
+        {
+            if (Object == null || !Object.HasStateAuthority || !Runner.IsForward || doorIndex < 0 || doorIndex > 30) return;
+            var director = MapEventDirector.Instance;
+            if (!open && director != null && doorIndex < director.Doors.Count && director.Doors[doorIndex].SwingBlocked()) return;
+            DoorMask = open ? DoorMask | (1 << doorIndex) : DoorMask & ~(1 << doorIndex);
+        }
+
+        public void RequestShrine(int shrineIndex)
+        {
+            if (Object == null || !Object.HasStateAuthority || !Runner.IsForward || shrineIndex < 0 || shrineIndex > 30) return;
+            ShrineMask |= 1 << shrineIndex;
+        }
+
+        public int ShrinesLit
+        {
+            get { int n = 0, m = ShrineMask; while (m != 0) { n += m & 1; m >>= 1; } return n; }
+        }
+
         // ---------------- everyone: presentation ----------------
 
         public override void Render()
         {
+            var director = MapEventDirector.Instance;
+            if (director != null)
+            {
+                director.ApplyUpTo(MapEventsFired, (uint)TeamSeed, instantIfBehind: true);
+                for (int i = 0; i < director.Doors.Count && i < 31; i++)
+                {
+                    var d = director.Doors[i];
+                    bool open = (DoorMask & (1 << i)) != 0;
+                    if (d != null && d.IsOpen != open) d.SetOpen(open, false, force: true);
+                }
+                for (int i = 0; i < director.Shrines.Count && i < 31; i++)
+                {
+                    var sh = director.Shrines[i];
+                    bool lit = (ShrineMask & (1 << i)) != 0;
+                    if (sh != null && sh.IsActive != lit) sh.SetActive(lit);
+                }
+            }
+
             var gate = Gate;
             if (gate != null)
             {

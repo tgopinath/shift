@@ -22,6 +22,8 @@ namespace Shift.Maps
         private Coroutine _swing;
 
         public bool IsOpen { get; private set; }
+        /// <summary>Position in the map's door list (set by MapEventDirector), used for networking.</summary>
+        public int Index { get; set; } = -1;
         public bool IsMoving => _swing != null;
         public bool Locked { get => locked; set => locked = value; }
 
@@ -51,13 +53,17 @@ namespace Shift.Maps
             return true;
         }
 
-        public void Interact(PlayerRoot player) => SetOpen(!IsOpen);
+        public void Interact(PlayerRoot player)
+        {
+            if (MapNet.Authority != null && Index >= 0) MapNet.Authority.RequestDoor(Index, !IsOpen);
+            else SetOpen(!IsOpen);
+        }
 
         /// <summary>Opens or closes. Returns false if closing is blocked by a player.</summary>
-        public bool SetOpen(bool open, bool instant = false)
+        public bool SetOpen(bool open, bool instant = false, bool force = false)
         {
             if (open == IsOpen && !IsMoving) return true;
-            if (!open && SwingBlocked()) return false;
+            if (!open && !force && SwingBlocked()) return false;
             IsOpen = open;
             if (_swing != null) StopCoroutine(_swing);
             float target = open ? openAngle : 0f;

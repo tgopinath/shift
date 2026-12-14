@@ -1,14 +1,14 @@
 # Testing
 
-Last run: 2026-12-14 (Phase 4), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
+Last run: 2026-12-14 (Phase 5), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
 
 ## Automated
 
 | Suite | Result | Command |
 |---|---|---|
-| Edit mode | **66 / 66 passed** | `Tools/unity.sh test` |
-| Play mode | **17 / 17 passed** (includes the live Photon check) | `Tools/unity.sh playtest` |
-| Two-instance network test (lobby + 2 full matches) | **PASS, 29/29 checks** | `Tools/net-test.sh` (builds a Mac player, runs host + client) |
+| Edit mode | **71 / 71 passed** | `Tools/unity.sh test` |
+| Play mode | **22 / 22 passed** (includes the live Photon check) | `Tools/unity.sh playtest` |
+| Two-instance network test (lobby + 2 full matches) | **PASS, 36/36 checks** | `Tools/net-test.sh` (builds a Mac player, runs host + client) |
 
 Edit-mode coverage:
 - **Team allocation**: seeker counts for 0–30 players incl. the brief's 10/16/20/30 examples; always one hider; least-recent seekers picked first; deterministic per seed; rotates across seeds.
@@ -33,6 +33,11 @@ Phase 3 edit-mode: lobby start rule (minimum players, everyone ready), name sani
 Live Photon (`FusionConnectionTests`, category `Network`): Host mode creates a Photon Cloud session (region `in`, WebSocketSecure fallback on this network).
 
 Phase 4 edit-mode: suspicion memory and cues, Echo Scan selection (only suspicious, active, in-range hiders; fuzz within radius; deterministic), smoke line-of-sight and capture reach, camera-ray reconstruction, clock and outcome text.
+
+Phase 5 edit-mode: ability set defaults and cycling, generated loadouts (3 per team, all with cooldowns), synthesised audio clips, master volume clamp, character model, controller states and 9 clips present.
+Phase 5 play-mode (`MapEventTests`): event kinds deterministic and all four appear in the first four; lighting dims and restores; stalls slide 1.2 m with their props and fire "settled"; door shift toggles the door offline; the restricted zone moves and is detected; `ApplyUpTo` catches up once and resets.
+
+Phase 5 additions to the two-instance test: **hostDoorOpen / sawHostOpenDoor** (door state replicated), **loadoutDecoy / loadoutBackToSmoke** (lobby picker through RPC), **hiderDecoySpawned**, **mapEventsFired** (2 in a 25 s hunt) and **mapEventsAppliedOnClient** (2 applied / 2 fired).
 
 ### Two-instance match test (Phase 4)
 Host = forced seeker, fast-match rules. All checks passed on 2026-12-14:
@@ -68,7 +73,7 @@ Run on 2026-12-14. Teams differ between runs because the seed comes from the tic
 
 | Build | Result |
 |---|---|
-| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.4.0-dev.apk`, 47 MB, versionCode 4. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
+| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.5.0-dev.apk`, 47 MB, versionCode 5. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
 | macOS standalone | ✅ Built and used by the two-instance test |
 
 ## Verified vs unverified
@@ -90,6 +95,11 @@ Run on 2026-12-14. Teams differ between runs because the seed comes from the tic
 | Smoke blocking a capture in a live match | ⬜ Unit-tested geometry only |
 | Match HUD visuals (timer, blindfold, results panel, spectate bar) | ⬜ **Unverified visually**: driven by the same state the test checks, not screenshotted |
 | Spectator camera switching | ⬜ **Unverified**: headless test has no camera to look through |
+| Map events, door/shrine sync, Decoy, loadouts | ✅ Verified (play-mode + two-instance test) |
+| Freeze Trap, Motion Detector, Speed Boost in a live match | ⬜ **Unverified**: code paths exist; not exercised by the automated match |
+| Anti-trap after stalls move (host frees a stuck player) | ⬜ **Unverified live**: the "settled" event is tested; the teleport isn't |
+| Character animations look right in motion | ⬜ **Unverified visually**: static renders only; clips and states are tested |
+| Audio mix on a device | ⬜ **Unverified**: clips are generated and tested; no listening test |
 | Everything in Phases 2–7 | ⬜ Not implemented |
 
 ## Manual multiplayer checklist (from Phase 3)

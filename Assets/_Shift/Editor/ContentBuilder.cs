@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Shift.Audio;
 using Shift.Core;
 using Shift.Disguise;
 using Shift.Maps;
@@ -304,12 +305,9 @@ namespace Shift.Editor
             cc.stepOffset = 0.3f;
             cc.skinWidth = 0.04f;
 
-            var human = new GameObject("HumanVisual");
+            // Stylized character modelled in Blender (Blender/make_character.py) and animated by CharacterBuilder.
+            var human = CharacterBuilder.Create((n, c, smooth) => Mat(n, c, smooth));
             human.transform.SetParent(root.transform, false);
-            var bodyMat = Mat("PlayerBody", new Color(0.2f, 0.75f, 0.78f), 0.35f);
-            Prim(PrimitiveType.Capsule, "Body", human.transform, new Vector3(0, 0.9f, 0), new Vector3(0.7f, 0.9f, 0.7f), bodyMat);
-            Box("Visor", human.transform, new Vector3(0, 1.45f, 0.27f), new Vector3(0.42f, 0.16f, 0.2f), Mat("Visor", new Color(1f, 0.72f, 0.3f), 0.8f, true, 1.5f));
-            Box("Pack", human.transform, new Vector3(0, 1.05f, -0.33f), new Vector3(0.4f, 0.5f, 0.18f), Mat("PlayerPack", new Color(0.35f, 0.25f, 0.6f)));
 
             var disguiseRoot = new GameObject("DisguiseVisual");
             disguiseRoot.transform.SetParent(root.transform, false);
@@ -323,6 +321,7 @@ namespace Shift.Editor
             so.FindProperty("disguiseRoot").objectReferenceValue = disguiseRoot.transform;
             so.ApplyModifiedPropertiesWithoutUndo();
             root.AddComponent<Interactor>();
+            root.AddComponent<FootstepAudio>();
 
             SetLayerRecursive(root, ShiftLayers.Player);
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, PlayerPrefabPath);
@@ -341,8 +340,8 @@ namespace Shift.Editor
             _propCount = 0;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.32f, 0.28f, 0.55f);
-            RenderSettings.ambientEquatorColor = new Color(0.24f, 0.18f, 0.36f);
+            RenderSettings.ambientSkyColor = new Color(0.38f, 0.33f, 0.62f);
+            RenderSettings.ambientEquatorColor = new Color(0.32f, 0.22f, 0.38f);
             RenderSettings.ambientGroundColor = new Color(0.1f, 0.08f, 0.14f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
@@ -371,6 +370,7 @@ namespace Shift.Editor
             BuildLanterns();
             BuildShrines();
             ScatterProps();
+            BuildMapEvents(moon);
 
             // Player, camera, HUD
             var spawn = new GameObject("SpawnPoint").transform;
@@ -408,6 +408,7 @@ namespace Shift.Editor
             pso.ApplyModifiedPropertiesWithoutUndo();
 
             CreateEventSystem();
+            new GameObject("Ambience").AddComponent<AmbienceAudio>();
             BakeNavMesh();
 
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(NightBazaarScene));
@@ -461,9 +462,12 @@ namespace Shift.Editor
         };
 
         private static readonly float[] StallZ = { -15f, -9f, -3.5f, 3.5f, 9f, 15f };
+        private static readonly List<Transform> Stalls = new List<Transform>();
+        private static readonly List<Light> StreetLights = new List<Light>();
 
         private static void BuildStreetStalls()
         {
+            Stalls.Clear();
             int c = 0;
             foreach (int side in new[] { -1, 1 })
             foreach (float z in StallZ)
@@ -471,8 +475,11 @@ namespace Shift.Editor
                 var stall = new GameObject($"Stall_{(side < 0 ? "W" : "E")}_{z:0}").transform;
                 stall.SetParent(_env, false);
                 stall.position = new Vector3(side * 5.6f, 0f, z);
+                Stalls.Add(stall);
+                // Stalls move during map events, so they mustn't shape the baked NavMesh.
+                stall.gameObject.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
                 // Counter faces the street.
-                Solid("Counter", stall.position + new Vector3(0, 0.5f, 0), new Vector3(1.2f, 1f, 3f), Wood, stall);
+                Solid("Counter", stall.position + new Vector3(0, 0.5f, 0), new Vector3(1.2f, 1f, 3f), Wood, stall).isStatic = false;
                 foreach (var dz in new[] { -1.4f, 1.4f })
                 foreach (var dx in new[] { -0.75f, 0.75f })
                     Solid("Post", stall.position + new Vector3(dx, 1.22f, dz), new Vector3(0.12f, 2.44f, 0.12f), WoodDark, stall);
@@ -607,6 +614,33 @@ namespace Shift.Editor
                 var lamp = Prim(PrimitiveType.Sphere, "Lamp", parent, p + new Vector3(0, 3.25f, 0), Vector3.one * 0.45f, Glow);
                 lamp.isStatic = true;
             }
+            // Festoon strings across the street: sagging wire with coloured bulbs (visual only, no colliders).
+            var bulbColors = new[] { new Color(1f, 0.7f, 0.3f), new Color(1f, 0.45f, 0.55f), new Color(0.55f, 0.85f, 1f), new Color(0.75f, 1f, 0.5f) };
+            var wire = Mat("Wire", new Color(0.08f, 0.06f, 0.1f));
+            for (float z = -15f; z <= 15f; z += 6f)
+            {
+                if (Mathf.Abs(z) < 1.6f) continue;
+                Vector3 a = new Vector3(-2.9f, 3.15f, z), b = new Vector3(2.9f, 3.15f, z + 3f);
+                const int bulbs = 9;
+                Vector3 prev = a;
+                for (int i = 1; i <= bulbs + 1; i++)
+                {
+                    float t = i / (float)(bulbs + 1);
+                    Vector3 p = Vector3.Lerp(a, b, t) + Vector3.down * (0.7f * 4f * t * (1f - t));
+                    Vector3 mid = (prev + p) * 0.5f;
+                    var seg = Prim(PrimitiveType.Cube, "Wire", parent, mid, new Vector3(0.025f, 0.025f, Vector3.Distance(prev, p)), wire, false, Quaternion.LookRotation(p - prev));
+                    seg.isStatic = true;
+                    if (i <= bulbs)
+                    {
+                        var c = bulbColors[i % bulbColors.Length];
+                        var bulb = Prim(PrimitiveType.Sphere, "Bulb", parent, p + Vector3.down * 0.06f, Vector3.one * 0.13f, Mat("Bulb" + (i % bulbColors.Length), c, 0.1f, true, 1.6f));
+                        bulb.isStatic = true;
+                    }
+                    prev = p;
+                }
+            }
+
+            StreetLights.Clear();
             // A few real lights for warm pools on the street (no shadows: mobile budget).
             foreach (float z in new[] { -13f, -4.5f, 4.5f, 13f })
             {
@@ -618,6 +652,7 @@ namespace Shift.Editor
                 l.intensity = 2.2f;
                 l.shadows = LightShadows.None;
                 l.transform.position = new Vector3(0f, 3.2f, z);
+                StreetLights.Add(l);
             }
         }
 
@@ -663,7 +698,7 @@ namespace Shift.Editor
 
         private static readonly Dictionary<byte, GameObject> PropPrefabs = new Dictionary<byte, GameObject>();
 
-        private static void Place(byte id, Vector3 pos, float yaw)
+        private static void Place(byte id, Vector3 pos, float yaw, Transform parent = null)
         {
             if (!PropPrefabs.TryGetValue(id, out var prefab))
             {
@@ -671,9 +706,9 @@ namespace Shift.Editor
                 prefab = catalog.Get(id).prefab;
                 PropPrefabs[id] = prefab;
             }
-            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, _props);
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent != null ? parent : _props);
             go.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
-            go.isStatic = true;
+            go.isStatic = parent == null;
             _propCount++;
         }
 
@@ -687,8 +722,9 @@ namespace Shift.Editor
             foreach (int side in new[] { -1, 1 })
             foreach (float z in StallZ)
             {
-                Place(front[i], new Vector3(side * 4.55f, 0f, z + 1.95f), i * 37f);
-                Place(back[i], new Vector3(side * 7.0f, 0f, z - 1.0f), i * 53f);
+                // These ride with their stall when it moves.
+                Place(front[i], new Vector3(side * 4.55f, 0f, z + 1.95f), i * 37f, Stalls[i]);
+                Place(back[i], new Vector3(side * 7.0f, 0f, z - 1.0f), i * 53f, Stalls[i]);
                 i++;
             }
             // Café corner on the cross alley.
@@ -715,6 +751,35 @@ namespace Shift.Editor
             Place(1, new Vector3(10.5f, 0f, -19.5f), 0f);
             Place(7, new Vector3(20.5f, 0f, 0.5f), 0f);
             Place(3, new Vector3(-20.6f, 0f, 4.0f), 20f);
+        }
+
+        private static void BuildMapEvents(Light moon)
+        {
+            foreach (var st in Stalls) foreach (var t in st.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = false;
+
+            var zone = Prim(PrimitiveType.Cylinder, "RestrictedZoneVisual", _env, Vector3.zero, new Vector3(9f, 0.01f, 9f),
+                Mat("RestrictedZone", new Color(1f, 0.2f, 0.3f), 0.1f, true, 1.2f));
+            var zoneLight = new GameObject("RestrictedZoneLight").AddComponent<Light>();
+            zoneLight.type = LightType.Point;
+            zoneLight.color = new Color(1f, 0.25f, 0.3f);
+            zoneLight.range = 8f;
+            zoneLight.intensity = 2.5f;
+            zoneLight.shadows = LightShadows.None;
+
+            var go = new GameObject("MapEvents");
+            var director = go.AddComponent<MapEventDirector>();
+            director.Configure(StreetLights.ToArray(), moon, Stalls.ToArray(),
+                Object.FindObjectsByType<Door>(FindObjectsInactive.Include),
+                SortedShrines(),
+                new[] { new Vector3(16f, 0f, 15f), new Vector3(-9f, 0f, 0.5f), new Vector3(-17.4f, 2.4f, -17.9f), new Vector3(13f, 0f, 0f) },
+                zone.transform, zoneLight);
+        }
+
+        private static HoldStation[] SortedShrines()
+        {
+            var s = Object.FindObjectsByType<HoldStation>(FindObjectsInactive.Include);
+            System.Array.Sort(s, (a, b) => string.CompareOrdinal(a.name, b.name));
+            return s;
         }
 
         private static void BakeNavMesh()
