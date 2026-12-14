@@ -57,7 +57,7 @@ Close the Unity Editor before running these; batch mode can't open a project the
 Install on a phone (USB debugging on):
 
 ```bash
-~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.7.0-dev.apk
+~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.7.1-dev.apk
 ```
 
 ## Project layout
@@ -82,8 +82,8 @@ Assets/_Shift/
   Scenes/              Bootstrap, MainMenu, Lobby, NightBazaar, Results
   Editor/              setup + build scripts
   Tests/               EditMode, PlayMode
-Blender/               .blend sources (Git LFS) + make_character.py (rebuilds the character FBX:
-                       Blender -b --factory-startup -P Blender/make_character.py -- <fbx> <blend>)
+Blender/               .blend sources (Git LFS) + make_character.py and make_props.py, which rebuild the FBX models:
+                       Blender -b --factory-startup -P Blender/make_props.py -- Assets/_Shift/Art/Objects/ShiftProps.fbx Blender/ShiftProps.blend
 Tools/unity.sh         batch-mode helper
 ```
 

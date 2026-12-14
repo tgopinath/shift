@@ -77,3 +77,38 @@ namespace Shift.Tests
         }
     }
 }
+
+namespace Shift.Tests
+{
+    public class PropArtTests
+    {
+        [NUnit.Framework.Test]
+        public void DisguiseModels_AreBlenderMeshes_AndFitTheirGameplayBox()
+        {
+            var catalog = UnityEditor.AssetDatabase.LoadAssetAtPath<Shift.Disguise.DisguiseCatalog>("Assets/_Shift/ScriptableObjects/Disguises/DisguiseCatalog.asset");
+            NUnit.Framework.Assert.IsNotNull(UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/_Shift/Art/Objects/ShiftProps.fbx"), "Blender props model");
+            foreach (var d in catalog.disguises)
+            {
+                var root = d.prefab.transform;
+                bool any = false;
+                var b = new UnityEngine.Bounds();
+                foreach (var mf in d.prefab.GetComponentsInChildren<UnityEngine.MeshFilter>(true))
+                {
+                    var m = root.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+                    foreach (var v in mf.sharedMesh.vertices)
+                    {
+                        var p = m.MultiplyPoint3x4(v);
+                        if (!any) { b = new UnityEngine.Bounds(p, UnityEngine.Vector3.zero); any = true; } else b.Encapsulate(p);
+                    }
+                }
+                NUnit.Framework.Assert.IsTrue(any, d.displayName + " has meshes");
+                const float tolerance = 0.02f;
+                NUnit.Framework.Assert.LessOrEqual(b.size.x, d.size.x + tolerance, d.displayName + " width");
+                NUnit.Framework.Assert.LessOrEqual(b.size.y, d.size.y + tolerance, d.displayName + " height");
+                NUnit.Framework.Assert.LessOrEqual(b.size.z, d.size.z + tolerance, d.displayName + " depth");
+                NUnit.Framework.Assert.AreEqual(0f, b.min.y, 0.02f, d.displayName + " sits on the ground");
+                NUnit.Framework.Assert.Greater(b.size.y, d.size.y * 0.8f, d.displayName + " fills its box");
+            }
+        }
+    }
+}

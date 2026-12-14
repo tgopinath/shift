@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-14 (Phase 7)
+Last updated: 2026-12-14 (v0.7.1 art polish)
 
 | Phase | State |
 |---|---|
@@ -110,7 +110,21 @@ Hidden-information limits in Host Mode (to fix before a public competitive relea
 - **Character**: a stylized market runner modelled in **Blender from a script** (`Blender/make_character.py`: bean body, round face with eyes, cap, vendor scarf, mitten hands, shoes; about 1,300 faces), imported as FBX. `CharacterBuilder` generates **9 animation clips** from the rest pose (idle, walk, run, jump, fall, capture lunge, victory hop, defeat slump, transform pop) and an **Animator Controller** with a speed blend tree and jump/fall/action/outcome states. `CharacterAnimator` drives it from actual motion, so it works for remote players too. Each player gets a body colour from an 8-colour palette.
 - **Art pass**: festoon light strings with coloured bulbs across the street, warmer ambient light.
 
-Deferred to Phase 7 (performance work): **baked lighting** (map events change lights at runtime, so the street lights stay realtime), and **Blender-modelled props** (the 10 disguises and stalls are still primitive-built low-poly).
+Deferred: **baked lighting** (map events change lights at runtime, so the street lights stay realtime). Stalls, shops and walls are still box-built.
+
+### Art polish (v0.7.1): Blender props
+- All **10 disguise props are modelled in Blender from a script** (`Blender/make_props.py` → `Art/Objects/ShiftProps.fbx`):
+  - barrel: bulging staves, iron hoops, plank lid
+  - small and large cardboard boxes: lids and tape
+  - chair: tapered legs, slatted back, brace
+  - small table: bevelled top, apron, tapered legs, brace
+  - plant pot: rimmed clay pot, soil, low-poly foliage
+  - fruit basket: woven rim and band, oranges, apples, limes
+  - hexagonal lantern: frame, glowing glass, handle
+  - slatted crate: corner posts, diagonal braces
+  - lathe-turned vase: gold bands
+- 50–735 faces each, one part per material, every prop **inside its gameplay box** (checked in Blender and by `PropArtTests`).
+- `ContentBuilder` builds the disguise prefabs from these meshes (falling back to primitives if the model is missing), so the 44 market props and worn disguises all use them. Render budget after the change: 78k triangles, 369 submissions (budget 150k / 400).
 
 ## Phase 6 — UI and progression ✅ (v0.6.0)
 

@@ -20,8 +20,8 @@ namespace Shift.Editor
         public const string Root = "Assets/_Shift";
         public const string BootstrapScene = Root + "/Scenes/Bootstrap/Bootstrap.unity";
         public const string MatchSettingsPath = Root + "/ScriptableObjects/MatchSettings/DefaultMatchSettings.asset";
-        public const string Version = "0.7.0";
-        public const int VersionCode = 7;
+        public const string Version = "0.7.1";
+        public const int VersionCode = 8;
 
         [MenuItem("SHIFT/Setup Project")]
         public static void SetupAll()

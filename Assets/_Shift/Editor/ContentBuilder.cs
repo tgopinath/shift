@@ -235,6 +235,67 @@ namespace Shift.Editor
             }},
         };
 
+        public const string PropsModelPath = Root + "/Art/Objects/ShiftProps.fbx";
+
+        /// <summary>URP material for a material name used in Blender/make_props.py.</summary>
+        private static Material PropMat(string name)
+        {
+            switch (name)
+            {
+                case "Wood": return Wood;
+                case "WoodDark": return WoodDark;
+                case "Metal": return Metal;
+                case "Cardboard": return Cardboard;
+                case "Tape": return Mat("Tape", new Color(0.86f, 0.8f, 0.6f));
+                case "Clay": return Clay;
+                case "Soil": return Mat("Soil", new Color(0.24f, 0.16f, 0.12f), 0.05f);
+                case "Leaf": return Leaf;
+                case "Wicker": return Wicker;
+                case "Orange": return Mat("Orange", new Color(1f, 0.55f, 0.1f), 0.35f);
+                case "Apple": return Mat("Apple", new Color(0.85f, 0.15f, 0.2f), 0.45f);
+                case "Lime": return Mat("Lime", new Color(0.55f, 0.85f, 0.2f), 0.35f);
+                case "LanternGlow": return Glow;
+                case "Ceramic": return Ceramic;
+                case "Gold": return Mat("Gold", new Color(1f, 0.78f, 0.32f), 0.7f);
+                default: return Mat(name, Color.magenta);
+            }
+        }
+
+        /// <summary>
+        /// Builds a prop's visual from the Blender model (objects named "Prop__Material").
+        /// Returns false when the model isn't there, so the primitive fallback is used.
+        /// </summary>
+        private static bool BuildFromModel(string propKey, Transform parent)
+        {
+            var importer = AssetImporter.GetAtPath(PropsModelPath) as ModelImporter;
+            if (importer == null) return false;
+            if (importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.importAnimation)
+            {
+                importer.materialImportMode = ModelImporterMaterialImportMode.None;
+                importer.importAnimation = false;
+                importer.importCameras = false;
+                importer.importLights = false;
+                importer.SaveAndReimport();
+            }
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(PropsModelPath);
+            if (model == null) return false;
+            int parts = 0;
+            foreach (var mf in model.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var bits = mf.name.Split(new[] { "__" }, System.StringSplitOptions.None);
+                if (bits.Length != 2 || bits[0] != propKey) continue;
+                var go = new GameObject(mf.name);
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = mf.transform.localPosition;
+                go.transform.localRotation = mf.transform.localRotation;
+                go.transform.localScale = mf.transform.localScale;
+                go.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = PropMat(bits[1]);
+                parts++;
+            }
+            return parts > 0;
+        }
+
         public static DisguiseCatalog BuildDisguises()
         {
             var catalog = AssetDatabase.LoadAssetAtPath<DisguiseCatalog>(CatalogPath);
@@ -249,7 +310,13 @@ namespace Shift.Editor
             {
                 string file = spec.Name.Replace(" ", "");
                 var root = new GameObject("Disguise_" + file);
-                spec.Build(root.transform);
+                // Blender model (Blender/make_props.py); the primitive version is the fallback.
+                string modelKey = string.Concat(System.Array.ConvertAll(spec.Name.Split(' '), w => char.ToUpperInvariant(w[0]) + w.Substring(1)));
+                if (!BuildFromModel(modelKey, root.transform))
+                {
+                    Debug.LogWarning($"[SHIFT] No Blender model for {spec.Name} ({modelKey}); using primitives.");
+                    spec.Build(root.transform);
+                }
                 var col = root.AddComponent<BoxCollider>();
                 col.size = spec.Size;
                 col.center = new Vector3(0f, spec.Size.y * 0.5f, 0f);

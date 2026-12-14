@@ -1,6 +1,7 @@
 using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Shift.Editor
@@ -26,6 +27,27 @@ namespace Shift.Editor
                 ("map_gate", new Vector3(0f, 3.5f, 14f), new Vector3(12f, 0f, 0f), 60f),
             };
 
+            // Prop lineup: all 10 disguises in a row on the street, for art review.
+            var lineup = new GameObject("PropLineup");
+            var catalog = AssetDatabase.LoadAssetAtPath<Shift.Disguise.DisguiseCatalog>(ShiftProjectSetup.Root + "/ScriptableObjects/Disguises/DisguiseCatalog.asset");
+            float x = -4.7f;
+            foreach (var d in catalog.disguises)
+            {
+                var inst = (GameObject)PrefabUtility.InstantiatePrefab(d.prefab, lineup.transform);
+                inst.transform.SetPositionAndRotation(new Vector3(x, 0f, -9.5f), Quaternion.Euler(0f, 200f, 0f));
+                x += 1.05f;
+            }
+            var lineupLight = new GameObject("LineupLight").AddComponent<Light>();
+            lineupLight.type = LightType.Point;
+            lineupLight.range = 9f;
+            lineupLight.intensity = 3f;
+            lineupLight.color = new Color(1f, 0.85f, 0.7f);
+            lineupLight.transform.position = new Vector3(0f, 2.5f, -11f);
+            views = new List<(string, Vector3, Vector3, float)>(views)
+            {
+                ("props_lineup", new Vector3(0f, 1.6f, -15.2f), new Vector3(12f, 0f, 0f), 52f),
+            }.ToArray();
+
             var go = new GameObject("ShotCamera");
             var cam = go.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
@@ -39,7 +61,7 @@ namespace Shift.Editor
             {
                 go.transform.SetPositionAndRotation(v.pos, Quaternion.Euler(v.euler));
                 cam.fieldOfView = v.fov;
-                cam.Render();
+                for (int i = 0; i < 3; i++) cam.Render(); // warm-up: fresh objects need their material data uploaded
                 RenderTexture.active = rt;
                 tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0);
                 tex.Apply();
