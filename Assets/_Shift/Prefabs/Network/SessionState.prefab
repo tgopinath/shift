@@ -83,3 +83,4 @@ MonoBehaviour:
   _NextMapWarnTick: 0
   _DoorMask: 0
   _ShrineMask: 0
+  _MatchNumber: 0

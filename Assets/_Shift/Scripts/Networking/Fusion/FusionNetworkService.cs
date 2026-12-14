@@ -420,6 +420,16 @@ namespace Shift.Networking.Fusion
         public int ShrinesLit => SessionState.Instance != null ? SessionState.Instance.ShrinesLit : 0;
         public int ShrinesTotal => Shift.Maps.MapEventDirector.Instance != null ? Shift.Maps.MapEventDirector.Instance.Shrines.Count : 0;
 
+        public string LastRewardText
+        {
+            get
+            {
+                var p = LocalPlayer();
+                if (p == null || p.RewardsReceived == 0 || MatchPhaseNow != MatchPhase.Results) return string.Empty;
+                return p.LastReward + (p.LastRewardLevelUps > 0 ? $"   LEVEL UP!" : "");
+            }
+        }
+
         public void GetResults(List<ResultRow> into)
         {
             into.Clear();

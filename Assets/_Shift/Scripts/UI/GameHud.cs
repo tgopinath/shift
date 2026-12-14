@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Shift.Core;
 using Shift.Audio;
 using Shift.Disguise;
+using Shift.Economy;
 using Shift.Match;
 using Shift.Networking;
 using Shift.Movement;
@@ -44,6 +45,10 @@ namespace Shift.UI
         private Image _abilityCooldown, _captureCooldown;
         private GameObject _blind, _results, _crosshair, _spectateBar, _jumpGo;
         private MatchPhase _lastMatchPhase;
+        private readonly List<RectTransform> _layoutControls = new List<RectTransform>();
+        private readonly Dictionary<RectTransform, Vector2> _defaultPositions = new Dictionary<RectTransform, Vector2>();
+        private GameObject _layoutBar;
+        private readonly Dictionary<GameObject, bool> _activeBeforeEdit = new Dictionary<GameObject, bool>();
         private int _lastWarnSecond = -1;
         private readonly List<ResultRow> _resultRows = new List<ResultRow>();
         private GameObject _lobbyPanel;
@@ -85,7 +90,16 @@ namespace Shift.UI
             if (player != null) player.Feedback -= ShowToast;
             player = p;
             if (player == null) return;
-            if (!SessionMode.IsOnline) player.SetInputSource(_input);
+            if (!SessionMode.IsOnline)
+            {
+                player.SetInputSource(_input);
+                // Offline: wear the equipped cosmetics (online, the network layer syncs them for everyone).
+                if (Services.TryGet<IProgressionService>(out var prog))
+                {
+                    var c = player.GetComponent<CosmeticApplier>() ?? player.gameObject.AddComponent<CosmeticApplier>();
+                    c.Apply(prog.Profile.EquippedColor, prog.Profile.EquippedHat);
+                }
+            }
             player.Feedback += ShowToast;
             _disguise = player.GetComponent<DisguiseController>();
             _interactor = player.GetComponent<Interactor>();
@@ -96,6 +110,7 @@ namespace Shift.UI
         private void OnDestroy()
         {
             if (player != null) player.Feedback -= ShowToast;
+            LayoutDraggable.Editing = false;
             Time.timeScale = 1f;
         }
 
@@ -154,6 +169,13 @@ namespace Shift.UI
             _abilityButton.gameObject.SetActive(false);
             _captureButton.gameObject.SetActive(false);
             _jumpGo = _input.jump.gameObject;
+            foreach (var b in new[] { _input.jump, _disguiseButton, _interactButton, _rotateL, _rotateR, _abilityButton, _captureButton })
+            {
+                b.gameObject.AddComponent<LayoutDraggable>();
+                if (ControlLayout.TryGet(b.name, out var saved)) ((RectTransform)b.transform).anchoredPosition = saved;
+                _layoutControls.Add((RectTransform)b.transform);
+            }
+            BuildLayoutBar(safe);
 
             var promptRt = UiFactory.Rect("InteractPrompt", safe, br, br, new Vector2(1f, 0.5f), new Vector2(-300, 440), new Vector2(560, 80));
             _interactPrompt = UiFactory.Label(promptRt, "", UiTheme.FontBody, UiTheme.Text, TextAnchor.MiddleRight);
@@ -220,7 +242,7 @@ namespace Shift.UI
         {
             var dim = UiFactory.Stretch("Menu", safe);
             UiFactory.Image(dim, new Color(0.02f, 0.02f, 0.08f, 0.75f));
-            var panel = UiFactory.Rect("Panel", dim, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 960));
+            var panel = UiFactory.Rect("Panel", dim, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 1000));
             UiFactory.Image(panel, UiTheme.NavyPanel, UiSprites.Rounded);
             var titleRt = UiFactory.Rect("Title", panel, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -30), new Vector2(800, 90));
             UiFactory.Label(titleRt, SessionMode.IsOnline ? "Menu" : "Paused", UiTheme.FontTitle, UiTheme.Amber);
@@ -256,7 +278,8 @@ namespace Shift.UI
             }, UiTheme.Purple);
             vibrate.GetComponentInChildren<Text>().text = VibrationText();
 
-            UiFactory.MenuButton("Leave", panel, new Vector2(0, -340), new Vector2(600, 100), SessionMode.IsOnline ? "Leave room" : "Leave to title", Leave, new Color(0.55f, 0.18f, 0.3f));
+            UiFactory.MenuButton("EditLayout", panel, new Vector2(0, -300), new Vector2(600, 80), "Edit button layout", () => SetLayoutEditing(true), UiTheme.Purple);
+            UiFactory.MenuButton("Leave", panel, new Vector2(0, -400), new Vector2(600, 90), SessionMode.IsOnline ? "Leave room" : "Leave to title", Leave, new Color(0.55f, 0.18f, 0.3f));
             return dim;
         }
 
@@ -299,6 +322,71 @@ namespace Shift.UI
 
             if (SelectorOpen) RefreshCopyButton();
             if (_lobbyPanel != null && Time.unscaledTime >= _nextLobbyRefresh) RefreshLobby();
+        }
+
+        // ---------- layout editor ----------
+
+        private void BuildLayoutBar(Transform safe)
+        {
+            var bar = UiFactory.Rect("LayoutBar", safe, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -30), new Vector2(1100, 120));
+            UiFactory.Image(bar, UiTheme.NavyPanel, UiSprites.Rounded);
+            var hint = UiFactory.Rect("Hint", bar, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(30, 0), new Vector2(560, 100));
+            UiFactory.Label(hint, "Drag the buttons where your thumbs like them", 30, UiTheme.Text, TextAnchor.MiddleLeft, FontStyle.Normal);
+            var reset = UiFactory.MenuButton("Reset", bar, Vector2.zero, new Vector2(200, 90), "Reset", ResetLayout, UiTheme.Purple);
+            ((RectTransform)reset.transform).anchoredPosition = new Vector2(190, 0);
+            var done = UiFactory.MenuButton("Done", bar, Vector2.zero, new Vector2(200, 90), "Done", () => SetLayoutEditing(false), UiTheme.Orange);
+            ((RectTransform)done.transform).anchoredPosition = new Vector2(420, 0);
+            _layoutBar = bar.gameObject;
+            _layoutBar.SetActive(false);
+        }
+
+        public bool LayoutEditing => LayoutDraggable.Editing;
+
+        public void SetLayoutEditing(bool on)
+        {
+            if (on)
+            {
+                SetMenu(false);
+                SetSelector(false);
+                _activeBeforeEdit.Clear();
+                foreach (var c in _layoutControls)
+                {
+                    if (!_defaultPositions.ContainsKey(c)) _defaultPositions[c] = DefaultPosition(c);
+                    _activeBeforeEdit[c.gameObject] = c.gameObject.activeSelf;
+                    c.gameObject.SetActive(true); // show every control so all can be placed
+                }
+            }
+            else
+            {
+                foreach (var c in _layoutControls)
+                {
+                    ControlLayout.Set(c.name, c.anchoredPosition);
+                    if (_activeBeforeEdit.TryGetValue(c.gameObject, out var was)) c.gameObject.SetActive(was);
+                }
+                ControlSettings.Save();
+            }
+            LayoutDraggable.Editing = on;
+            _layoutBar.SetActive(on);
+            if (!SessionMode.IsOnline)
+            {
+                Time.timeScale = on ? 0f : 1f;
+                if (player != null) player.InputEnabled = !on;
+            }
+        }
+
+        private static readonly Dictionary<string, Vector2> Defaults = new Dictionary<string, Vector2>
+        {
+            { "Jump", new Vector2(-190, 190) }, { "Disguise", new Vector2(-430, 150) }, { "Interact", new Vector2(-200, 440) },
+            { "RotateLeft", new Vector2(-560, 330) }, { "RotateRight", new Vector2(-400, 350) },
+            { "Ability", new Vector2(-640, 170) }, { "Capture", new Vector2(-430, 150) },
+        };
+
+        private static Vector2 DefaultPosition(RectTransform c) => Defaults.TryGetValue(c.name, out var p) ? p : c.anchoredPosition;
+
+        private void ResetLayout()
+        {
+            ControlLayout.Reset();
+            foreach (var c in _layoutControls) c.anchoredPosition = DefaultPosition(c);
         }
 
         // ---------- match HUD ----------
@@ -349,9 +437,9 @@ namespace Shift.UI
             UiFactory.Image(res, UiTheme.NavyPanel, UiSprites.Rounded);
             var rt1 = UiFactory.Rect("Outcome", res, top, top, top, new Vector2(0, -30), new Vector2(1000, 110));
             _resultsTitle = UiFactory.Label(rt1, "", 84, UiTheme.Amber);
-            var rt2 = UiFactory.Rect("Reason", res, top, top, top, new Vector2(0, -140), new Vector2(1000, 60));
+            var rt2 = UiFactory.Rect("Reason", res, top, top, top, new Vector2(0, -140), new Vector2(1000, 120));
             _resultsReason = UiFactory.Label(rt2, "", 36, UiTheme.Text, TextAnchor.MiddleCenter, FontStyle.Normal);
-            var rt3 = UiFactory.Rect("Rows", res, top, top, top, new Vector2(0, -220), new Vector2(900, 480));
+            var rt3 = UiFactory.Rect("Rows", res, top, top, top, new Vector2(0, -290), new Vector2(900, 440));
             _resultsList = UiFactory.Label(rt3, "", 32, UiTheme.Text, TextAnchor.UpperLeft, FontStyle.Normal);
             _resultsList.supportRichText = true;
             _results = res.gameObject;
@@ -439,7 +527,8 @@ namespace Shift.UI
         {
             _resultsTitle.text = MatchText.Outcome(_match.Outcome);
             _resultsTitle.color = _match.Outcome == MatchOutcome.HidersWin ? new Color(0.5f, 0.9f, 0.7f) : UiTheme.Orange;
-            _resultsReason.text = MatchText.Reason(_match.Reason) + $"\n<size=26>Back to the lobby in {Mathf.CeilToInt(_match.SecondsLeft)} s</size>";
+            string reward = string.IsNullOrEmpty(_match.LastRewardText) ? "" : $"\n<color=#FFB547>{_match.LastRewardText}</color>";
+            _resultsReason.text = MatchText.Reason(_match.Reason) + reward + $"\n<size=26>Back to the lobby in {Mathf.CeilToInt(_match.SecondsLeft)} s</size>";
             _resultsReason.supportRichText = true;
             _match.GetResults(_resultRows);
             var sb = new System.Text.StringBuilder();
@@ -512,15 +601,15 @@ namespace Shift.UI
                 string mark = phase == LobbyPhase.TeamsAssigned
                     ? (p.Team == Team.Seeker ? "<color=#FF7A3D>SEEKER</color>" : "<color=#7FE3B0>HIDER</color>")
                     : (p.Ready ? "<color=#7FE3B0>ready</color>" : "<color=#9A93B8>…</color>");
-                string who = p.Name + (p.IsLocal ? " (you)" : "") + (p.IsHost ? " ★" : "");
+                string who = p.Name + (p.IsLocal ? " (you)" : "") + (p.IsHost ? " (host)" : "");
                 sb.Append(who).Append("   ").Append(mark).Append('\n');
             }
             _lobbyList.text = sb.ToString();
 
             bool lobby = phase == LobbyPhase.Lobby;
             _lobbyPanel.SetActive(lobby);
-            _hiderPick.GetComponentInChildren<Text>().text = "As hider: " + _lobby.LocalAbilityName(Team.Hider) + "  ▸";
-            _seekerPick.GetComponentInChildren<Text>().text = "As seeker: " + _lobby.LocalAbilityName(Team.Seeker) + "  ▸";
+            _hiderPick.GetComponentInChildren<Text>().text = "As hider: " + _lobby.LocalAbilityName(Team.Hider) + "  >";
+            _seekerPick.GetComponentInChildren<Text>().text = "As seeker: " + _lobby.LocalAbilityName(Team.Seeker) + "  >";
             _readyButton.gameObject.SetActive(lobby);
             _readyLabel.text = _lobby.LocalReady ? "Not ready" : "Ready";
             _startButton.gameObject.SetActive(lobby && _lobby.IsHost);

@@ -610,6 +610,8 @@ MonoBehaviour:
   _SeekerLoadout: 0
   _FrozenUntilTick: 0
   _BoostUntilTick: 0
+  _ColorId: 0
+  _HatId: 0
   _DisguiseId: 0
 --- !u!1 &5477707701949265021
 GameObject:

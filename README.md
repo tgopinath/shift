@@ -8,7 +8,7 @@ A 3D multiplayer prop-hunt game for Android: hiders disguise themselves as objec
 - Multiplayer: Photon Fusion 2.1, **Host Mode**. One player's device is the authority; the same code runs on a dedicated server later.
 - Target: Android 8.0+ (API 26), ARM64, IL2CPP
 
-Current state: **Phase 5 (content, v0.5.0)**. Full matches in the Night Bazaar, with an animated character, six abilities (pick one per team in the lobby), the market changing every minute (lights, moving stalls, doors, a restricted zone), networked doors and shrines, and synthesised audio. Props and lighting are still simple low-poly; the full UI suite and progression come in Phase 6. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+Current state: **Phase 6 (UI and progression, v0.6.0)**. A complete menu flow (splash, home with a 3D character preview, play, matchmaking, rooms, character, inventory shop, profile, leaderboard, settings) around full multiplayer matches. Matches earn XP, levels and coins, which buy colours and hats that other players see. The profile is stored on the device until a PlayFab title is connected. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 ## Controls
 
@@ -54,7 +54,7 @@ Close the Unity Editor before running these; batch mode can't open a project the
 Install on a phone (USB debugging on):
 
 ```bash
-~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.5.0-dev.apk
+~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.6.0-dev.apk
 ```
 
 ## Project layout
@@ -74,7 +74,7 @@ Assets/_Shift/
   Scripts/UI           Shift.UI          HUD, touch controls, menus
   Scripts/Audio        Shift.Audio       synthesised placeholder SFX
   Scripts/SaveSystem   Shift.SaveSystem  control settings
-  Scripts/…            Economy (Phase 6)
+  Scripts/Economy      Shift.Economy     rewards, levels, cosmetics, profile store, progression service
   ScriptableObjects/   balance and content config (MatchSettings, disguises, abilities, maps)
   Scenes/              Bootstrap, MainMenu, Lobby, NightBazaar, Results
   Editor/              setup + build scripts

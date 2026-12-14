@@ -1,14 +1,14 @@
 # Testing
 
-Last run: 2026-12-14 (Phase 5), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
+Last run: 2026-12-14 (Phase 6), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
 
 ## Automated
 
 | Suite | Result | Command |
 |---|---|---|
-| Edit mode | **71 / 71 passed** | `Tools/unity.sh test` |
-| Play mode | **22 / 22 passed** (includes the live Photon check) | `Tools/unity.sh playtest` |
-| Two-instance network test (lobby + 2 full matches) | **PASS, 36/36 checks** | `Tools/net-test.sh` (builds a Mac player, runs host + client) |
+| Edit mode | **80 / 80 passed** | `Tools/unity.sh test` |
+| Play mode | **23 / 23 passed** (includes the live Photon check and menu/HUD screenshots) | `Tools/unity.sh playtest` |
+| Two-instance network test (lobby + 2 full matches) | **PASS, 39/39 checks** | `Tools/net-test.sh` (builds a Mac player, runs host + client) |
 
 Edit-mode coverage:
 - **Team allocation**: seeker counts for 0–30 players incl. the brief's 10/16/20/30 examples; always one hider; least-recent seekers picked first; deterministic per seed; rotates across seeds.
@@ -38,6 +38,10 @@ Phase 5 edit-mode: ability set defaults and cycling, generated loadouts (3 per t
 Phase 5 play-mode (`MapEventTests`): event kinds deterministic and all four appear in the first four; lighting dims and restores; stalls slide 1.2 m with their props and fire "settled"; door shift toggles the door offline; the restricted zone moves and is detected; `ApplyUpTo` catches up once and resets.
 
 Phase 5 additions to the two-instance test: **hostDoorOpen / sawHostOpenDoor** (door state replicated), **loadoutDecoy / loadoutBackToSmoke** (lobby picker through RPC), **hiderDecoySpawned**, **mapEventsFired** (2 in a 25 s hunt) and **mapEventsAppliedOnClient** (2 applied / 2 fired).
+
+Phase 6 edit-mode: reward rules (every term, no negative counts), level carry-over and cap, profile applies each match ID once, shop rules (owned, coins, level gate, equip), cosmetic ID sanitising and uniqueness, **profile store round trip and tamper and other-device rejection**, leaderboard ranking, graphics tier table and recommendation, control layout save and reset.
+Phase 6 play-mode: every menu screen opens and Back returns to the previous one; Practice loads the Night Bazaar; screenshots of all 13 menu screens (`Logs/shots/menu_*.png`).
+Phase 6 additions to the two-instance test: **hostRewardGranted** (seeker +185 XP / +30 coins), **clientRewardMatch1** (caught hider +50 / +10), **clientRewardMatch2** (escaped winner +375 / +35).
 
 ### Two-instance match test (Phase 4)
 Host = forced seeker, fast-match rules. All checks passed on 2026-12-14:
@@ -73,7 +77,7 @@ Run on 2026-12-14. Teams differ between runs because the seed comes from the tic
 
 | Build | Result |
 |---|---|
-| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.5.0-dev.apk`, 47 MB, versionCode 5. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
+| Android dev APK | ✅ Built, `Builds/Android/SHIFT-0.6.0-dev.apk`, versionCode 6. `aapt`: `com.baniantreee.shift`, minSdk 26, `arm64-v8a`; permissions INTERNET, ACCESS_NETWORK_STATE, VIBRATE |
 | macOS standalone | ✅ Built and used by the two-instance test |
 
 ## Verified vs unverified
@@ -100,6 +104,10 @@ Run on 2026-12-14. Teams differ between runs because the seed comes from the tic
 | Anti-trap after stalls move (host frees a stuck player) | ⬜ **Unverified live**: the "settled" event is tested; the teleport isn't |
 | Character animations look right in motion | ⬜ **Unverified visually**: static renders only; clips and states are tested |
 | Audio mix on a device | ⬜ **Unverified**: clips are generated and tested; no listening test |
+| Menus, shop, profile, settings, rewards, cosmetics | ✅ Verified (unit + play-mode + screenshots + net test) |
+| Layout editor drag on a touch screen | ⬜ **Unverified**: persistence tested, dragging needs a device |
+| Graphics tiers changing the image on Android | ⬜ **Unverified**: the pipeline change only applies in players, not in the Editor |
+| Cosmetics seen on other players | ⬜ **Unverified visually**: networked IDs are set; not screenshotted online |
 | Everything in Phases 2–7 | ⬜ Not implemented |
 
 ## Manual multiplayer checklist (from Phase 3)

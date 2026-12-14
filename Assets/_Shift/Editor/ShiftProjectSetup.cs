@@ -20,8 +20,8 @@ namespace Shift.Editor
         public const string Root = "Assets/_Shift";
         public const string BootstrapScene = Root + "/Scenes/Bootstrap/Bootstrap.unity";
         public const string MatchSettingsPath = Root + "/ScriptableObjects/MatchSettings/DefaultMatchSettings.asset";
-        public const string Version = "0.5.0";
-        public const int VersionCode = 5;
+        public const string Version = "0.6.0";
+        public const int VersionCode = 6;
 
         [MenuItem("SHIFT/Setup Project")]
         public static void SetupAll()
@@ -29,9 +29,9 @@ namespace Shift.Editor
             ApplyPlayerSettings();
             EnsureMatchSettings();
             ContentBuilder.EnsureLayers();
-            CreateBootstrapScene();
             ContentBuilder.BuildAll();
             NetworkContentBuilder.BuildAll();
+            CreateBootstrapScene();
             ApplyBuildScenes();
             AssetDatabase.SaveAssets();
             Debug.Log("[SHIFT] Project setup complete.");
@@ -138,19 +138,26 @@ namespace Shift.Editor
             var textGo = new GameObject("StatusText");
             textGo.transform.SetParent(canvasGo.transform, false);
             var rt = textGo.AddComponent<RectTransform>();
-            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
-            rt.anchoredPosition = new Vector2(48f, -40f);
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1f, 0f);
+            rt.anchoredPosition = new Vector2(-30f, 20f);
             rt.sizeDelta = new Vector2(1200f, 260f);
             var text = textGo.AddComponent<Text>();
             text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             text.fontSize = 40;
             text.color = new Color(1f, 0.8f, 0.35f);
             text.text = "SHIFT";
-            text.fontSize = 28;
+            text.fontSize = 20;
+            text.alignment = TextAnchor.LowerRight;
             text.color = new Color(0.75f, 0.72f, 0.88f);
             canvasGo.AddComponent<BootstrapStatus>().Bind(text);
             canvasGo.AddComponent<GraphicRaycaster>();
-            canvasGo.AddComponent<BootstrapMenu>();
+            var menu = canvasGo.AddComponent<MenuApp>();
+            var playerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/Players/Player.prefab");
+            var mso = new SerializedObject(menu);
+            mso.FindProperty("characterSource").objectReferenceValue = playerPrefab;
+            mso.ApplyModifiedPropertiesWithoutUndo();
+            textGo.transform.SetAsLastSibling();
+            textGo.SetActive(Debug.isDebugBuild);
             ContentBuilder.CreateEventSystem();
 
             Directory.CreateDirectory(Path.GetDirectoryName(BootstrapScene));

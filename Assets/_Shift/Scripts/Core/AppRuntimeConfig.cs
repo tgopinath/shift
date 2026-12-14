@@ -11,7 +11,7 @@ namespace Shift.Core
         private static void Apply()
         {
             QualitySettings.vSyncCount = 0;
-            Application.targetFrameRate = DefaultTargetFps;
+            Application.targetFrameRate = DefaultTargetFps; // GraphicsPrefs then applies the chosen tier's target
         }
     }
 }

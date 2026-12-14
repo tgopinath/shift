@@ -48,7 +48,7 @@ namespace Shift.Maps
         public void Interact(PlayerRoot player)
         {
             if (IsActive) return;
-            if (MapNet.Authority != null && Index >= 0) { MapNet.Authority.RequestShrine(Index); return; }
+            if (MapNet.Authority != null && Index >= 0) { MapNet.Authority.RequestShrine(Index, player); return; }
             SetActive(true);
         }
 

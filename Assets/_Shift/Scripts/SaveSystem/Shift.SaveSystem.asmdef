@@ -1,7 +1,10 @@
 {
   "name": "Shift.SaveSystem",
   "rootNamespace": "Shift.SaveSystem",
-  "references": ["Shift.Core"],
+  "references": [
+    "Shift.Core",
+    "Unity.RenderPipelines.Universal.Runtime"
+  ],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

@@ -16,7 +16,8 @@
     "UnityEngine.UI",
     "Shift.Detection",
     "Shift.Abilities",
-    "Shift.Audio"
+    "Shift.Audio",
+    "Shift.Economy"
   ],
   "includePlatforms": [
     "Editor"

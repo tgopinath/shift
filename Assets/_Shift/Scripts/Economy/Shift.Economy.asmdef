@@ -1,0 +1,19 @@
+{
+  "name": "Shift.Economy",
+  "rootNamespace": "Shift.Economy",
+  "references": [
+    "Shift.Core",
+    "Shift.Match",
+    "Shift.SaveSystem",
+    "Shift.Movement"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

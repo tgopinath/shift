@@ -166,6 +166,8 @@ namespace Shift.Networking.Fusion
             var s = SessionState.Instance;
             Check("match1SeekersWin", s.Outcome == MatchOutcome.SeekersWin && s.Reason == OutcomeReason.AllHidersCaptured, $"{s.Outcome} {s.Reason}");
             Check("seekerCaptureCount", me.Captures == 1);
+            yield return WaitUntil(() => me.RewardsReceived >= 1, 3f);
+            Check("hostRewardGranted", me.RewardsReceived >= 1 && me.LastReward.Xp == 50 + 60 + 75 && me.LastReward.Coins == 10 + 5 + 15, me.LastReward.ToString());
             yield return WaitUntil(() => Phase == MatchPhase.NotStarted, 10f);
             Check("backToLobby1", Phase == MatchPhase.NotStarted && !remote.Captured && remote.Team == Team.None);
 
@@ -268,6 +270,8 @@ namespace Shift.Networking.Fusion
             Check("sawSelfCaught", me.Captured);
             yield return WaitUntil(() => Phase == MatchPhase.Results, 5f);
             Check("sawSeekersWin", SessionState.Instance.Outcome == MatchOutcome.SeekersWin);
+            yield return WaitUntil(() => me.RewardsReceived >= 1, 5f);
+            Check("clientRewardMatch1", me.RewardsReceived >= 1 && me.LastReward.Xp == 50 && me.LastReward.Coins == 10, me.LastReward.ToString());
             yield return WaitUntil(() => Phase == MatchPhase.NotStarted, 10f);
             Check("revivedInLobby", !me.Captured && me.Team == Team.None);
 
@@ -293,6 +297,8 @@ namespace Shift.Networking.Fusion
             Check("escaped", me.Escaped, $"z {me.transform.position.z:0.0}");
             yield return WaitUntil(() => Phase == MatchPhase.Results, 5f);
             Check("sawHidersWin", SessionState.Instance.Outcome == MatchOutcome.HidersWin);
+            yield return WaitUntil(() => me.RewardsReceived >= 2, 5f);
+            Check("clientRewardMatch2", me.RewardsReceived >= 2 && me.LastReward.Xp == 50 + 100 + 150 + 75 && me.LastReward.Coins == 10 + 10 + 15, me.LastReward.ToString());
             yield return WaitUntil(() => Phase == MatchPhase.NotStarted, 10f);
             Finish();
         }

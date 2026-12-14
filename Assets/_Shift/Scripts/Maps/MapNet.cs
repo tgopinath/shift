@@ -7,7 +7,7 @@ namespace Shift.Maps
     public interface IMapAuthority
     {
         void RequestDoor(int doorIndex, bool open);
-        void RequestShrine(int shrineIndex);
+        void RequestShrine(int shrineIndex, Shift.Players.PlayerRoot by);
     }
 
     public static class MapNet

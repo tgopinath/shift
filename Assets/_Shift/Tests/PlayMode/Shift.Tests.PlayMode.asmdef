@@ -14,7 +14,8 @@
     "Shift.UI",
     "Shift.SaveSystem",
     "UnityEngine.UI",
-    "Fusion.Unity"
+    "Fusion.Unity",
+    "Shift.Economy"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

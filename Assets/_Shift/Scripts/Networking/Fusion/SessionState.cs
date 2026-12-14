@@ -128,9 +128,11 @@ namespace Shift.Networking.Fusion
             if (!Object.HasStateAuthority || _machine == null) return;
 
             var status = Count(NetworkPlayer.All);
+            var before = _machine.Phase;
             _machine.Tick(Runner.Tick, status);
             CopyFromMachine();
             HostRunMapEvents();
+            if (before != MatchPhase.Results && _machine.Phase == MatchPhase.Results) HostGrantRewards();
 
             if (_machine.IsResultsOver(Runner.Tick)) HostReturnToLobby(NetworkPlayer.All);
         }
@@ -162,6 +164,32 @@ namespace Shift.Networking.Fusion
             HuntingStartTick = _machine.HuntingStartTick;
             Outcome = _machine.Outcome;
             Reason = _machine.Reason;
+        }
+
+        // ---------------- host: rewards ----------------
+
+        [Networked] public int MatchNumber { get; private set; }
+
+        /// <summary>
+        /// The host works out every player's performance and reward with the shared rules and sends
+        /// each player theirs. Players never compute or submit their own rewards.
+        /// </summary>
+        private void HostGrantRewards()
+        {
+            MatchNumber++;
+            string matchId = $"{Runner.SessionInfo.Name}:{MatchNumber}:{HuntingStartTick}";
+            foreach (var p in NetworkPlayer.All)
+            {
+                if (p == null || p.Team == Team.None) continue;
+                bool won = Outcome == MatchOutcome.HidersWin ? p.Team == Team.Hider : Outcome == MatchOutcome.SeekersWin && p.Team == Team.Seeker;
+                var perf = new Shift.Economy.MatchPerformance
+                {
+                    Team = p.Team, Won = won, Captured = p.Captured, Escaped = p.Escaped,
+                    Captures = p.Captures, Objectives = p.ObjectivesThisMatch,
+                };
+                var reward = Shift.Economy.RewardRules.For(perf);
+                p.HostSendReward(matchId, perf, reward);
+            }
         }
 
         // ---------------- host: map ----------------
@@ -244,10 +272,14 @@ namespace Shift.Networking.Fusion
             DoorMask = open ? DoorMask | (1 << doorIndex) : DoorMask & ~(1 << doorIndex);
         }
 
-        public void RequestShrine(int shrineIndex)
+        public void RequestShrine(int shrineIndex, Shift.Players.PlayerRoot by)
         {
             if (Object == null || !Object.HasStateAuthority || !Runner.IsForward || shrineIndex < 0 || shrineIndex > 30) return;
+            if ((ShrineMask & (1 << shrineIndex)) != 0) return;
             ShrineMask |= 1 << shrineIndex;
+            // Objective credit goes to the hider who lit it (counts toward their match reward).
+            var np = by != null ? by.GetComponent<NetworkPlayer>() : null;
+            if (np != null && InMatch && np.Team == Team.Hider) np.ObjectivesThisMatch++;
         }
 
         public int ShrinesLit

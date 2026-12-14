@@ -23,14 +23,23 @@ namespace Shift.Tests
         }
 
         [UnityTest]
-        public IEnumerator PlayButton_LoadsNightBazaar()
+        public IEnumerator Menu_NavigatesScreens_AndPracticeLoadsNightBazaar()
         {
             yield return SceneManager.LoadSceneAsync("Bootstrap", LoadSceneMode.Single);
             yield return null;
-            var menu = Object.FindAnyObjectByType<BootstrapMenu>();
+            var menu = Object.FindAnyObjectByType<MenuApp>();
             Assert.IsNotNull(menu);
-            Assert.IsNotNull(GameObject.Find("Play"), "Play button exists");
-            menu.Play();
+            foreach (MenuApp.Screen s in System.Enum.GetValues(typeof(MenuApp.Screen)))
+            {
+                menu.Show(s);
+                yield return null;
+                Assert.AreEqual(s, menu.Current);
+            }
+            menu.Show(MenuApp.Screen.Home, push: false);
+            menu.Show(MenuApp.Screen.Settings);
+            menu.Back();
+            Assert.AreEqual(MenuApp.Screen.Home, menu.Current, "Back returns to the previous screen");
+            menu.PlayOffline();
             for (int i = 0; i < 30 && SceneManager.GetActiveScene().name != "NightBazaar"; i++) yield return null;
             Assert.AreEqual("NightBazaar", SceneManager.GetActiveScene().name);
         }

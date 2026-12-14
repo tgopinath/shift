@@ -14,7 +14,8 @@
     "Shift.Abilities",
     "Shift.Detection",
     "Shift.Maps",
-    "Shift.Audio"
+    "Shift.Audio",
+    "Shift.Economy"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

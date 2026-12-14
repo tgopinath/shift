@@ -134,7 +134,7 @@ namespace Shift.UI
 
         public void OnPointerDown(PointerEventData e)
         {
-            if (!Interactable || _pointer != -1) return;
+            if (!Interactable || LayoutDraggable.Editing || _pointer != -1) return;
             _pointer = e.pointerId;
             _latched = true;
             if (background != null) background.color = UiTheme.ButtonPressed;
@@ -172,6 +172,29 @@ namespace Shift.UI
 
         /// <summary>Press from code (keyboard shortcut, selector).</summary>
         public void Latch() => _latched = true;
+    }
+
+    /// <summary>Lets the player drag an on-screen control to a new spot while the layout editor is open.</summary>
+    public sealed class LayoutDraggable : MonoBehaviour, IBeginDragHandler, IDragHandler
+    {
+        public static bool Editing { get; set; }
+        private RectTransform _rt;
+        private Canvas _canvas;
+
+        private void Awake()
+        {
+            _rt = (RectTransform)transform;
+            _canvas = GetComponentInParent<Canvas>();
+        }
+
+        public void OnBeginDrag(PointerEventData e) { }
+
+        public void OnDrag(PointerEventData e)
+        {
+            if (!Editing) return;
+            float scale = _canvas != null ? _canvas.scaleFactor : 1f;
+            _rt.anchoredPosition += e.delta / Mathf.Max(0.01f, scale);
+        }
     }
 
     /// <summary>Keeps children inside the device safe area (notches, rounded corners).</summary>

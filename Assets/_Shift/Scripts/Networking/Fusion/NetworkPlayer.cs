@@ -42,6 +42,11 @@ namespace Shift.Networking.Fusion
         [Networked] public AbilityKind SeekerLoadout { get; set; }
         [Networked] public int FrozenUntilTick { get; set; }
         [Networked] public int BoostUntilTick { get; set; }
+        [Networked] public byte ColorId { get; set; }
+        [Networked] public byte HatId { get; set; }
+
+        /// <summary>Host-only tally of shrines this player lit this match (reward input, not replicated).</summary>
+        public int ObjectivesThisMatch { get; set; }
 
         // Simulation state (rolled back during prediction)
         [Networked] private ushort PrevButtons { get; set; }
@@ -65,6 +70,8 @@ namespace Shift.Networking.Fusion
         private bool _renderedOut;
         private CharacterAnimator _character;
         private int _renderedOutcome;
+        private Shift.Economy.CosmeticApplier _cosmetics;
+        private int _renderedLook = -1;
 
         public PlayerRoot Root => _root;
         /// <summary>Camera yaw from the latest simulated input (host: aims the Decoy).</summary>
@@ -102,7 +109,7 @@ namespace Shift.Networking.Fusion
             // A generic name: object names must not hint at who is who.
             name = "NetworkPlayer";
 
-            if (_character != null) _character.SetColor(CharacterAnimator.Palette[Mathf.Abs(PlayerId) % CharacterAnimator.Palette.Length]);
+            _cosmetics = GetComponent<Shift.Economy.CosmeticApplier>() ?? gameObject.AddComponent<Shift.Economy.CosmeticApplier>();
 
             All.Add(this);
             All.Sort((a, b) => a.PlayerId.CompareTo(b.PlayerId));
@@ -111,6 +118,8 @@ namespace Shift.Networking.Fusion
             if (Object.HasInputAuthority)
             {
                 RPC_SetName(LocalProfile.DisplayName);
+                if (Services.TryGet<Shift.Economy.IProgressionService>(out var prog))
+                    RPC_SetCosmetics(prog.Profile.EquippedColor, prog.Profile.EquippedHat);
                 LocalSpawned?.Invoke(this);
             }
         }
@@ -408,6 +417,7 @@ namespace Shift.Networking.Fusion
             CaptureReadyTick = 0;
             FrozenUntilTick = 0;
             BoostUntilTick = 0;
+            ObjectivesThisMatch = 0;
             DisguiseId = 0;
             DisguiseReadyTick = 0;
             HostTeleport(position, rotation);
@@ -433,6 +443,13 @@ namespace Shift.Networking.Fusion
 
         public override void Render()
         {
+            int look = (ColorId << 8) | HatId;
+            if (look != _renderedLook && _cosmetics != null)
+            {
+                _cosmetics.Apply(ColorId == 0 ? (byte)(1 + Mathf.Abs(PlayerId) % 2) : ColorId, HatId);
+                _renderedLook = look;
+            }
+
             // End-of-match poses: winners celebrate, losers slump.
             var session = SessionState.Instance;
             int outcome = 0;
@@ -475,6 +492,52 @@ namespace Shift.Networking.Fusion
             if (session != null && session.Phase != LobbyPhase.Lobby) return; // not during a match
             Ready = ready;
         }
+
+        [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+        public void RPC_SetCosmetics(byte color, byte hat)
+        {
+            // Sanitised on the host: an unknown ID becomes the default instead of breaking other players' view.
+            ColorId = Shift.Economy.CosmeticCatalog.Sanitize(color, Shift.Economy.CosmeticSlot.Color);
+            HatId = Shift.Economy.CosmeticCatalog.Sanitize(hat, Shift.Economy.CosmeticSlot.Hat);
+        }
+
+        /// <summary>Host: delivers this player's match reward (computed by the host from its own state).</summary>
+        public void HostSendReward(string matchId, Shift.Economy.MatchPerformance perf, Shift.Economy.Reward reward)
+        {
+            if (Object.HasInputAuthority) ReceiveReward(matchId, perf.Team, perf.Won, perf.Captured, perf.Escaped, perf.Captures, perf.Objectives, reward.Xp, reward.Coins);
+            else RPC_Reward(matchId, perf.Team, perf.Won, perf.Captured, perf.Escaped, perf.Captures, perf.Objectives, reward.Xp, reward.Coins);
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.InputAuthority)]
+        private void RPC_Reward(string matchId, Team team, NetworkBool won, NetworkBool captured, NetworkBool escaped, int captures, int objectives, int xp, int coins) =>
+            ReceiveReward(matchId, team, won, captured, escaped, captures, objectives, xp, coins);
+
+        private void ReceiveReward(string matchId, Team team, bool won, bool captured, bool escaped, int captures, int objectives, int xp, int coins)
+        {
+            var perf = new Shift.Economy.MatchPerformance { Team = team, Won = won, Captured = captured, Escaped = escaped, Captures = captures, Objectives = objectives };
+            var reward = new Shift.Economy.Reward { Xp = xp, Coins = coins };
+            int ups = -1;
+            if (Services.TryGet<Shift.Economy.IProgressionService>(out var prog)) ups = prog.ApplyGrant(matchId, perf, reward);
+            LastReward = reward;
+            LastRewardLevelUps = Mathf.Max(0, ups);
+            RewardsReceived++;
+
+            // Everyone in this match goes on the local leaderboard (informational).
+            var board = Shift.Economy.LocalLeaderboard.Load();
+            var session = SessionState.Instance;
+            foreach (var p in All)
+            {
+                if (p == null || p.Team == Team.None || session == null) continue;
+                bool pWon = session.Outcome == MatchOutcome.HidersWin ? p.Team == Team.Hider : session.Outcome == MatchOutcome.SeekersWin && p.Team == Team.Seeker;
+                board.Record(p.DisplayName.ToString(), pWon, p.Captures, p.Escaped);
+            }
+            board.Save();
+        }
+
+        public Shift.Economy.Reward LastReward { get; private set; }
+        public int LastRewardLevelUps { get; private set; }
+        /// <summary>Rewards this (local) player has received; used by tests.</summary>
+        public int RewardsReceived { get; private set; }
 
         [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
         public void RPC_SetLoadout(Team team, AbilityKind kind)

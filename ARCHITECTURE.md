@@ -189,5 +189,27 @@ flowchart LR
 
 `Blender/make_character.py` → `Art/Characters/ShiftCharacter.fbx` (flat parts; nesting rebuilt in Unity) → `CharacterBuilder` (URP materials, 9 generated clips, Animator Controller) → `HumanVisual` in the player prefab. `CharacterAnimator` reads motion from the transform, so remote players animate without extra network data.
 
+## UI and design system (Phase 6)
+
+- **Tokens** (`UiTheme`): navy `#12122B` base, purple `#3B2A6B` / `#5B45A0`, amber `#FFB547` highlights, orange `#FF7A3D` primary actions, danger `#FF5470`. Body text 36, buttons 34, titles 64–72 at a 1920×1080 reference (CanvasScaler, match 0.5–0.6).
+- **Shapes** (`UiSprites`): procedural rounded rectangle (9-sliced) and circle, so no texture files.
+- **Components** (`UiFactory`): menu button, round action button with ring and radial cooldown, slider, label, panels. Every screen uses these, so spacing and colour stay consistent.
+- **Safe area**: `SafeAreaFitter` on every screen root.
+- **Menus** (`MenuApp`) show one screen at a time with a back stack. The in-match HUD (`GameHud`) covers lobby, controls, results, pause and the layout editor.
+
+## Progression (Phase 6)
+
+```mermaid
+sequenceDiagram
+  participant H as Host
+  participant C as Client
+  H->>H: Results begin → MatchPerformance per player (from host state)
+  H->>H: RewardRules.For(perf)
+  H->>C: RPC_Reward(matchId, perf, xp, coins)
+  C->>C: IProgressionService.ApplyGrant (once per matchId) → ProfileStore (HMAC, atomic)
+```
+
+`IProgressionService` is local today (`LocalProgressionService`, `IsTrustedBackend = false`). A PlayFab implementation will register in its place: the host's match result goes to a CloudScript function that validates and grants, so clients can't award themselves anything.
+
 ## Shared vs Host mode
 Host Mode was chosen (2026-12-14) because Photon documents Shared → Server as a near-rewrite, and Shared Mode gives every client authority over its own player, which breaks hidden-identity and anti-cheat goals. Host Mode code runs unchanged as `GameMode.Server` on a dedicated server. In the MVP, if the host disconnects the match ends and players return to the menu.

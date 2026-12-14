@@ -14,6 +14,12 @@ namespace Shift.UI
 
         public float SmoothedFps => 1f / Mathf.Max(0.0001f, _smoothedDt);
 
+        private void Awake()
+        {
+            // Developer overlay: hidden in release builds.
+            if (label != null && !Debug.isDebugBuild) label.gameObject.SetActive(false);
+        }
+
         private void Update()
         {
             _smoothedDt = Mathf.Lerp(_smoothedDt, Time.unscaledDeltaTime, 0.05f);

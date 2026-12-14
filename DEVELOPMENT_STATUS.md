@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-14 (Phase 5)
+Last updated: 2026-12-14 (Phase 6)
 
 | Phase | State |
 |---|---|
@@ -9,7 +9,7 @@ Last updated: 2026-12-14 (Phase 5)
 | 3 — Multiplayer foundation | **Done (v0.3.0)**: two-instance test passes against Photon Cloud; not yet tried on phones |
 | 4 — Complete gameplay | **Done (v0.4.0)**: full match verified by the two-instance test; not yet tried on phones |
 | 5 — Content | **Done (v0.5.0)**: map events, networked doors/shrines, 6 abilities, audio, animated character; verified by tests; Blender prop art and baked lighting deferred |
-| 6 — UI and progression | Not started |
+| 6 — UI and progression | **Done (v0.6.0)**: all screens, settings, layout editor, rewards/levels/cosmetics; **local profile until PlayFab is connected** |
 | 7 — Optimisation and release | Not started |
 
 ## Phase 1
@@ -112,9 +112,46 @@ Hidden-information limits in Host Mode (to fix before a public competitive relea
 
 Deferred to Phase 7 (performance work): **baked lighting** (map events change lights at runtime, so the street lights stay realtime), and **Blender-modelled props** (the 10 disguises and stalls are still primitive-built low-poly).
 
+## Phase 6 — UI and progression ✅ (v0.6.0)
+
+**Screens (brief §12)**, all built in code on the shared design system (`UiTheme`, `UiSprites`, `UiFactory`):
+
+| # | Screen | Where |
+|---|---|---|
+| 1 | Splash (once per launch) | `MenuApp` |
+| 2 | Login: first-run name, play as guest | `MenuApp` |
+| 3 | Home: name, level, XP bar, coins, turning 3D character preview, PLAY, shortcuts | `MenuApp` |
+| 4 | Play: quick match, private room, join, practice offline | `MenuApp` |
+| 5 | Public matchmaking: spinner, elapsed time, cancel | `MenuApp` |
+| 6 | Create private room: player count | `MenuApp` |
+| 7 | Join room: code entry | `MenuApp` |
+| 8 | Waiting lobby: room code, players, ready, loadouts, start | `GameHud` lobby panel |
+| 9 | Character selection: colours and hats with live preview | `MenuApp` |
+| 10 | Map selection: Night Bazaar card (the only map) | inside Create room |
+| 11 | Match loading | `MenuApp` |
+| 12/13 | Hider / seeker HUD | `GameHud` (role-specific controls) |
+| 14 | Pause / menu (+ edit button layout) | `GameHud` |
+| 15 | Match results (+ XP/coins earned, level up) | `GameHud` |
+| 16 | Player profile: stats | `MenuApp` |
+| 17 | Inventory / shop: buy and equip cosmetics | `MenuApp` |
+| 18 | Leaderboard: players met on this device, by wins | `MenuApp` |
+| 19 | Settings: sensitivity, volume, invert, vibration, reset layout, graphics tier, name | `MenuApp` |
+
+- The Android back button (Escape) goes back a screen.
+- **Configurable button positions**: from the in-game menu choose *Edit button layout*, drag any action button, then *Done*. Positions are saved (`ControlLayout`), and *Reset* restores the defaults (also in Settings).
+- **Graphics tiers** (`GraphicsPrefs`): Low (30 fps, 75% resolution, no shadows), Medium (60 fps, 90%, 20 m shadows), High (60 fps, 100%, 35 m shadows). The first launch picks a tier from device memory.
+- **Progression** (`Shift.Economy`):
+  - Rewards per brief §13: 50 XP for taking part, +100 for surviving, +150 for escaping, +60 per capture, +40 per objective, +75 for a win. Coins: 10 for finishing, +5 per capture, +10 for an escape, +15 for a win.
+  - Level curve: 200 + 100·(level−1) XP.
+  - Profile: ID, name, level, XP, coins, matches played and won, catches, survivals, escapes, objectives, owned and equipped cosmetics.
+  - 12 cosmetics (8 colours, 4 hats; prices and level gates). Equipped looks sync to everyone (sanitised on the host) and show on the menu preview and the offline player.
+- **Who awards rewards**: the **host** computes each player's performance and reward with the shared rules when results begin and sends it to that player. Clients never compute or submit their own rewards. Each match has an ID, so a repeated grant can't pay twice. Objectives credit the hider who lit the shrine.
+- **Storage**: `ProfileStore` saves JSON with an HMAC keyed to the device, writes atomically and keeps a backup. Hand edits and profiles copied from another device are rejected. **This deters tampering but isn't a trusted backend**: a modified client could still change its own local profile. **PlayFab integration (server-side grants, accounts, global leaderboard) needs a PlayFab title ID**, and the code is shaped for it (`IProgressionService`, `IsTrustedBackend`).
+
 ## Open decisions
 - **D2 match length**: default kept at 45 + 240 + 45 = 5 min 30 s (one field in `DefaultMatchSettings`).
-- **D3 hider objectives**: lantern-shrine proposal awaiting your answer.
+- **D3 hider objectives**: lantern shrines are implemented and give XP (+40 each); whether they should also be required to open the gate is still your call.
+- **PlayFab**: needs a title ID (and a secret key for CloudScript, which never goes in the client) to move progression to a trusted backend.
 
 ## Known gaps / environment
 - No Android device connected yet; v0.1.0 and v0.2.0 APKs built but not run on a phone.

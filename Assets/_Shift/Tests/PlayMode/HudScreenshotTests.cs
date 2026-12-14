@@ -40,6 +40,30 @@ namespace Shift.Tests
             Assert.IsTrue(File.Exists(Path.Combine(dir, "hud_16x9.png")));
         }
 
+        [UnityTest]
+        public IEnumerator CaptureMenus()
+        {
+            yield return SceneManager.LoadSceneAsync("Bootstrap", LoadSceneMode.Single);
+            yield return null;
+            var menu = Object.FindAnyObjectByType<MenuApp>();
+            var canvas = menu.GetComponentInParent<Canvas>();
+            var cam = Camera.main;
+            canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            canvas.worldCamera = cam;
+            canvas.planeDistance = 1f;
+            string dir = Path.Combine(Application.dataPath, "..", "Logs", "shots");
+            Directory.CreateDirectory(dir);
+            foreach (var s in new[] { MenuApp.Screen.Splash, MenuApp.Screen.Login, MenuApp.Screen.Home, MenuApp.Screen.Play, MenuApp.Screen.CreateRoom,
+                         MenuApp.Screen.Matchmaking, MenuApp.Screen.JoinRoom, MenuApp.Screen.Character, MenuApp.Screen.Inventory,
+                         MenuApp.Screen.Leaderboard, MenuApp.Screen.Profile, MenuApp.Screen.Settings, MenuApp.Screen.Loading })
+            {
+                menu.Show(s, push: false);
+                for (int i = 0; i < 3; i++) yield return null;
+                yield return Shot(cam, 1920, 1080, Path.Combine(dir, "menu_" + s.ToString().ToLowerInvariant() + ".png"));
+            }
+            Assert.IsTrue(File.Exists(Path.Combine(dir, "menu_home.png")));
+        }
+
         private static IEnumerator Shot(Camera cam, int w, int h, string path)
         {
             var rt = new RenderTexture(w, h, 24);

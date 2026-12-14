@@ -1,0 +1,94 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+namespace Shift.SaveSystem
+{
+    public enum GraphicsTier { Low = 0, Medium = 1, High = 2 }
+
+    /// <summary>
+    /// Three graphics tiers (brief §15): render scale, shadow distance and frame-rate target.
+    /// The first launch picks a tier from the device's memory.
+    /// </summary>
+    public static class GraphicsPrefs
+    {
+        private const string Key = "shift.graphics.tier";
+
+        public struct TierSettings
+        {
+            public float RenderScale;
+            public float ShadowDistance;
+            public int TargetFps;
+        }
+
+        public static TierSettings Settings(GraphicsTier t)
+        {
+            switch (t)
+            {
+                case GraphicsTier.Low: return new TierSettings { RenderScale = 0.75f, ShadowDistance = 0f, TargetFps = 30 };
+                case GraphicsTier.Medium: return new TierSettings { RenderScale = 0.9f, ShadowDistance = 20f, TargetFps = 60 };
+                default: return new TierSettings { RenderScale = 1f, ShadowDistance = 35f, TargetFps = 60 };
+            }
+        }
+
+        /// <summary>Default tier for a device with this much RAM (MB).</summary>
+        public static GraphicsTier Recommended(int systemMemoryMb) =>
+            systemMemoryMb > 0 && systemMemoryMb < 3500 ? GraphicsTier.Low : systemMemoryMb < 6500 ? GraphicsTier.Medium : GraphicsTier.High;
+
+        public static GraphicsTier Tier
+        {
+            get => (GraphicsTier)PlayerPrefs.GetInt(Key, (int)Recommended(SystemInfo.systemMemorySize));
+            set { PlayerPrefs.SetInt(Key, (int)value); Apply(); }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        public static void Apply()
+        {
+            var s = Settings(Tier);
+            Application.targetFrameRate = s.TargetFps;
+#if !UNITY_EDITOR
+            // Mutating the pipeline asset is fine in a player; in the Editor it would rewrite the asset file.
+            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
+            {
+                urp.renderScale = s.RenderScale;
+                urp.shadowDistance = s.ShadowDistance;
+            }
+#endif
+        }
+    }
+
+    /// <summary>Player-arranged positions for on-screen buttons (anchored offsets, by button name).</summary>
+    public static class ControlLayout
+    {
+        private const string Key = "shift.controls.layout";
+
+        [System.Serializable]
+        private sealed class Store { public System.Collections.Generic.List<string> names = new(); public System.Collections.Generic.List<Vector2> positions = new(); }
+
+        private static Store _cache;
+        private static Store Data => _cache ??= JsonUtility.FromJson<Store>(PlayerPrefs.GetString(Key, "{}")) ?? new Store();
+
+        public static bool TryGet(string button, out Vector2 position)
+        {
+            int i = Data.names.IndexOf(button);
+            position = i >= 0 ? Data.positions[i] : default;
+            return i >= 0;
+        }
+
+        public static void Set(string button, Vector2 position)
+        {
+            int i = Data.names.IndexOf(button);
+            if (i >= 0) Data.positions[i] = position;
+            else { Data.names.Add(button); Data.positions.Add(position); }
+            PlayerPrefs.SetString(Key, JsonUtility.ToJson(Data));
+        }
+
+        public static void Reset()
+        {
+            _cache = new Store();
+            PlayerPrefs.DeleteKey(Key);
+        }
+
+        public static int Count => Data.names.Count;
+    }
+}

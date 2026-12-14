@@ -35,6 +35,8 @@ namespace Shift.Networking
         bool LocalInRestrictedZone { get; }
         int ShrinesLit { get; }
         int ShrinesTotal { get; }
+        /// <summary>The reward the host granted the local player for the last match ("" until it arrives).</summary>
+        string LastRewardText { get; }
         void SpectateNext();
         void GetResults(List<ResultRow> into);
     }
