@@ -102,6 +102,32 @@ namespace Shift.Tests
         }
 
         [UnityTest]
+        public IEnumerator Buildings_UseBlenderModels_AndGateBarsToggle()
+        {
+            var wall = GameObject.Find("Wall_S");
+            Assert.IsNotNull(wall.GetComponent<BoxCollider>(), "Perimeter wall still collides");
+            Assert.IsNull(wall.GetComponent<MeshRenderer>(), "…drawn by the tiled wall sections");
+            Assert.IsNotNull(GameObject.Find("WallsVisual"));
+            GameObject shop = null;
+            foreach (var c in Object.FindObjectsByType<BoxCollider>(FindObjectsInactive.Exclude))
+                if (c.name.StartsWith("Shop_")) { shop = c.gameObject; break; }
+            Assert.IsNotNull(shop, "Shop colliders exist");
+            Assert.IsNull(shop.GetComponent<MeshRenderer>(), "…drawn by the Blender shop");
+            Assert.IsNotNull(GameObject.Find("ShopsVisual"));
+
+            var gate = Object.FindAnyObjectByType<EscapeGate>();
+            var bars = gate.transform.Find("GateBars (closed)");
+            Assert.IsTrue(bars.gameObject.activeSelf);
+            Assert.IsNotNull(bars.GetComponentInChildren<BoxCollider>(), "Bars block the way while closed");
+            Assert.IsNotNull(bars.GetComponentInChildren<MeshRenderer>(), "Bars model is drawn");
+            Assert.AreEqual(Vector3.one, bars.lossyScale, "Bars group is unscaled");
+            gate.SetOpen(true, silent: true);
+            Assert.IsFalse(bars.gameObject.activeSelf, "Opening the gate removes the bars (model and collider)");
+            gate.SetOpen(false, silent: true);
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator ApplyUpTo_CatchesUpOnce()
         {
             _d.ApplyUpTo(3, 5, instantIfBehind: true);

@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-14 (v0.7.2 art polish)
+Last updated: 2026-12-14 (v0.7.3 art polish)
 
 | Phase | State |
 |---|---|
@@ -110,7 +110,16 @@ Hidden-information limits in Host Mode (to fix before a public competitive relea
 - **Character**: a stylized market runner modelled in **Blender from a script** (`Blender/make_character.py`: bean body, round face with eyes, cap, vendor scarf, mitten hands, shoes; about 1,300 faces), imported as FBX. `CharacterBuilder` generates **9 animation clips** from the rest pose (idle, walk, run, jump, fall, capture lunge, victory hop, defeat slump, transform pop) and an **Animator Controller** with a speed blend tree and jump/fall/action/outcome states. `CharacterAnimator` drives it from actual motion, so it works for remote players too. Each player gets a body colour from an 8-colour palette.
 - **Art pass**: festoon light strings with coloured bulbs across the street, warmer ambient light.
 
-Deferred: **baked lighting** (map events change lights at runtime, so the street lights stay realtime). Shops, walls, the storage room and the rooftop are still box-built.
+Deferred: **baked lighting** (map events change lights at runtime, so the street lights stay realtime). The rooftop platform, its ramp and the storage room's flat roof are still box-built.
+
+### Art polish (v0.7.3): Blender shops, walls and escape gate
+- `Blender/make_town.py` → `Art/Environment/ShiftTown.fbx`:
+  - **Shop** (377 faces): stone plinth, plaster walls in a timber frame with braces, plank door with step, shuttered window, side windows, **gable tile roof** with ridge cap and chimney. Windows glow warm at night.
+  - **Wall section** (4 m, decorated both sides): stone base course with blocks, plaster body, half pilasters (adjacent sections form full pilasters), timber band, coping. `SkinWall` tiles and scales it to every wall: perimeter, north wall halves, storage room and exit courtyard.
+  - **Escape gate**: stone pillars with bases, capitals and finials; wall lanterns; a **voussoir arch with a keystone**.
+  - **Gate bars**: 17 spear-tipped iron bars, rails and rings.
+- Every collider is unchanged (box colliders kept, rendering removed). The bars' collider and model sit in one unscaled group that the gate toggles, so opening the gate removes both.
+- Render budget after merging the four shops into one static group and dropping shadow passes for glowing windows and doors: **133k triangles, 379 submissions** (budget 150k / 400).
 
 ### Art polish (v0.7.2): Blender market stalls and lamp posts
 - `Blender/make_market.py` → `Art/Environment/ShiftMarket.fbx`:

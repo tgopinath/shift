@@ -237,6 +237,51 @@ namespace Shift.Editor
 
         public const string PropsModelPath = Root + "/Art/Objects/ShiftProps.fbx";
         public const string MarketModelPath = Root + "/Art/Environment/ShiftMarket.fbx";
+        public const string TownModelPath = Root + "/Art/Environment/ShiftTown.fbx";
+        private static Transform _wallsVisual;
+
+        private static Material TownMat(string model, string name)
+        {
+            switch (name)
+            {
+                case "Plaster": return model == "Shop" ? Mat("ShopPlaster", new Color(0.82f, 0.7f, 0.6f), 0.1f) : Mat("WallPlaster", new Color(0.42f, 0.35f, 0.52f), 0.1f);
+                case "Stone": return Mat("Stone", new Color(0.4f, 0.36f, 0.46f), 0.15f);
+                case "Coping": return Mat("Coping", new Color(0.27f, 0.24f, 0.33f), 0.2f);
+                case "Timber": return WoodDark;
+                case "RoofTile": return Mat("RoofTile", new Color(0.66f, 0.27f, 0.22f), 0.25f);
+                case "Door": return Mat("Door", new Color(0.45f, 0.26f, 0.15f), 0.2f);
+                case "Window": return Mat("WindowGlow", new Color(1f, 0.76f, 0.42f), 0.3f, true, 1.3f);
+                case "GateTrim": return Mat("GateArch", new Color(0.75f, 0.3f, 0.2f));
+                case "Iron": return Mat("Iron", new Color(0.16f, 0.14f, 0.2f), 0.45f);
+                default: return PropMat(name);
+            }
+        }
+
+        /// <summary>
+        /// Covers a box-shaped wall (its collider stays) with 4 m Blender wall sections, scaled to fit
+        /// its length, height and thickness exactly.
+        /// </summary>
+        private static void SkinWall(GameObject wall)
+        {
+            var box = wall.GetComponent<BoxCollider>();
+            if (box == null) return;
+            Vector3 size = Vector3.Scale(box.size, wall.transform.lossyScale);
+            bool alongX = size.x >= size.z;
+            float length = alongX ? size.x : size.z, thickness = alongX ? size.z : size.x;
+            int n = Mathf.Max(1, Mathf.RoundToInt(length / 4f));
+            float seg = length / n;
+            var rot = Quaternion.Euler(0f, alongX ? 0f : 90f, 0f);
+            Vector3 dir = alongX ? Vector3.right : Vector3.forward;
+            Vector3 baseCenter = wall.transform.position - Vector3.up * size.y * 0.5f;
+            if (_wallsVisual == null) { _wallsVisual = new GameObject("WallsVisual").transform; _wallsVisual.SetParent(_env, false); _wallsVisual.gameObject.isStatic = true; }
+            int placed = 0;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 pos = baseCenter + dir * (-length / 2 + seg * (i + 0.5f));
+                placed += PlaceModel(TownModelPath, "Wall", _wallsVisual, pos, rot, new Vector3(seg / 4f, size.y / 3.4f, thickness / 0.6f), m => TownMat("Wall", m));
+            }
+            if (placed > 0) ColliderOnly(wall);
+        }
 
         private static GameObject LoadModel(string path)
         {
@@ -254,7 +299,10 @@ namespace Shift.Editor
         }
 
         /// <summary>Instantiates the "Key__Material" parts of a Blender model under <paramref name="parent"/>.</summary>
-        private static int PlaceModel(string path, string key, Transform parent, Vector3 worldPos, Quaternion worldRot, System.Func<string, Material> mats)
+        private static int PlaceModel(string path, string key, Transform parent, Vector3 worldPos, Quaternion worldRot, System.Func<string, Material> mats) =>
+            PlaceModel(path, key, parent, worldPos, worldRot, Vector3.one, mats);
+
+        private static int PlaceModel(string path, string key, Transform parent, Vector3 worldPos, Quaternion worldRot, Vector3 scale, System.Func<string, Material> mats)
         {
             var model = LoadModel(path);
             if (model == null) return 0;
@@ -265,7 +313,8 @@ namespace Shift.Editor
                 if (bits.Length != 2 || bits[0] != key) continue;
                 var go = new GameObject(mf.name);
                 go.transform.SetParent(parent, false);
-                go.transform.SetPositionAndRotation(worldPos + worldRot * mf.transform.localPosition, worldRot * mf.transform.localRotation);
+                go.transform.SetPositionAndRotation(worldPos + worldRot * Vector3.Scale(scale, mf.transform.localPosition), worldRot * mf.transform.localRotation);
+                go.transform.localScale = Vector3.Scale(scale, mf.transform.localScale);
                 go.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = mats(bits[1]);
                 go.layer = ShiftLayers.Environment;
@@ -562,12 +611,13 @@ namespace Shift.Editor
             Decor("StreetPaving", new Vector3(0, 0.005f, 0), new Vector3(6.4f, 0.01f, 44f), Mat("Paving", new Color(0.3f, 0.27f, 0.36f), 0.25f));
             var wall = Mat("Wall", new Color(0.32f, 0.26f, 0.42f));
             const float h = 3.4f, t = 0.6f, half = 22f;
-            Solid("Wall_S", new Vector3(0, h / 2, -half), new Vector3(44f + t, h, t), wall);
-            Solid("Wall_W", new Vector3(-half, h / 2, 0), new Vector3(t, h, 44f), wall);
-            Solid("Wall_E", new Vector3(half, h / 2, 0), new Vector3(t, h, 44f), wall);
+            _wallsVisual = null;
+            SkinWall(Solid("Wall_S", new Vector3(0, h / 2, -half), new Vector3(44f + t, h, t), wall));
+            SkinWall(Solid("Wall_W", new Vector3(-half, h / 2, 0), new Vector3(t, h, 44f), wall));
+            SkinWall(Solid("Wall_E", new Vector3(half, h / 2, 0), new Vector3(t, h, 44f), wall));
             // North wall in two parts around the escape gate (x -2.5..2.5).
-            Solid("Wall_N_W", new Vector3(-12.25f, h / 2, half), new Vector3(19.5f + t, h, t), wall);
-            Solid("Wall_N_E", new Vector3(12.25f, h / 2, half), new Vector3(19.5f + t, h, t), wall);
+            SkinWall(Solid("Wall_N_W", new Vector3(-12.25f, h / 2, half), new Vector3(19.5f + t, h, t), wall));
+            SkinWall(Solid("Wall_N_E", new Vector3(12.25f, h / 2, half), new Vector3(19.5f + t, h, t), wall));
         }
 
         private static readonly Color[] Canopies =
@@ -628,17 +678,36 @@ namespace Shift.Editor
             }
         }
 
+        private static readonly List<Transform> ShopVisuals = new List<Transform>();
+
         private static void BuildShops()
         {
+            ShopVisuals.Clear();
+            // All shop visuals share one static root, so they merge into one draw per material.
+            var shopsRoot = new GameObject("ShopsVisual").transform;
+            shopsRoot.SetParent(_env, false);
+            shopsRoot.gameObject.isStatic = true;
+            ShopVisuals.Add(shopsRoot);
             var shopMat = Mat("Shop", new Color(0.4f, 0.3f, 0.48f));
             var roof = Mat("ShopRoof", new Color(0.55f, 0.22f, 0.25f));
             // West: two shops north of the cross alley. East: two shops south of it.
             var shops = new (float x, float z)[] { (-15f, 6.5f), (-15f, 15.5f), (15f, -6.5f), (15f, -15.5f) };
             foreach (var (x, z) in shops)
             {
-                Solid($"Shop_{x:0}_{z:0}", new Vector3(x, 1.6f, z), new Vector3(9f, 3.2f, 6f), shopMat);
-                Solid($"ShopRoof_{x:0}_{z:0}", new Vector3(x, 3.3f, z), new Vector3(9.4f, 0.2f, 6.4f), roof);
-                Decor($"ShopSign_{x:0}_{z:0}", new Vector3(x - Mathf.Sign(x) * 4.55f, 2.4f, z), new Vector3(0.1f, 0.6f, 2.4f), Glow);
+                var body = Solid($"Shop_{x:0}_{z:0}", new Vector3(x, 1.6f, z), new Vector3(9f, 3.2f, 6f), shopMat);
+                var roofSlab = Solid($"ShopRoof_{x:0}_{z:0}", new Vector3(x, 3.3f, z), new Vector3(9.4f, 0.2f, 6.4f), roof);
+                // Blender shop (timber frame, gable roof, door, lit windows) faces the street; colliders stay.
+                var visual = new GameObject($"ShopVisual_{x:0}_{z:0}").transform;
+                visual.SetParent(shopsRoot, false);
+                visual.gameObject.isStatic = true;
+                var facing = Quaternion.Euler(0f, x < 0 ? 90f : -90f, 0f);
+                if (PlaceModel(TownModelPath, "Shop", visual, new Vector3(x, 0f, z), facing, m => TownMat("Shop", m)) > 0)
+                {
+                    ColliderOnly(body);
+                    ColliderOnly(roofSlab);
+                }
+                // Glowing sign between the door and the window.
+                Decor($"ShopSign_{x:0}_{z:0}", new Vector3(x - Mathf.Sign(x) * 4.56f, 2.78f, z), new Vector3(0.08f, 0.45f, 1.5f), Glow);
             }
         }
 
@@ -647,10 +716,10 @@ namespace Shift.Editor
             // North-east room: x 11..21, z 9..21, doorway on its west wall facing the alley.
             var mat = Mat("Storage", new Color(0.36f, 0.3f, 0.3f));
             const float h = 3.2f, t = 0.3f;
-            Solid("Storage_S", new Vector3(16.35f, h / 2, 9f), new Vector3(10.7f, h, t), mat);
-            Solid("Storage_W_S", new Vector3(11f, h / 2, 12.2f), new Vector3(t, h, 6.4f), mat);
-            Solid("Storage_W_N", new Vector3(11f, h / 2, 19.15f), new Vector3(t, h, 5.1f), mat);
-            Solid("Storage_Lintel", new Vector3(11f, 2.85f, 16f), new Vector3(t, 0.7f, 1.2f), mat);
+            SkinWall(Solid("Storage_S", new Vector3(16.35f, h / 2, 9f), new Vector3(10.7f, h, t), mat));
+            SkinWall(Solid("Storage_W_S", new Vector3(11f, h / 2, 12.2f), new Vector3(t, h, 6.4f), mat));
+            SkinWall(Solid("Storage_W_N", new Vector3(11f, h / 2, 19.15f), new Vector3(t, h, 5.1f), mat));
+            Solid("Storage_Lintel", new Vector3(11f, 2.85f, 16f), new Vector3(t, 0.7f, 1.2f), Mat("Stone", new Color(0.4f, 0.36f, 0.46f), 0.15f));
             Solid("Storage_Roof", new Vector3(16.35f, h + 0.1f, 15.35f), new Vector3(10.9f, 0.2f, 13f), Mat("ShopRoof", new Color(0.55f, 0.22f, 0.25f)));
 
             // Door in the 1.2 m gap (z 15.4..16.6), hinge at the south jamb.
@@ -700,11 +769,25 @@ namespace Shift.Editor
             gate.SetParent(_env, false);
             gate.position = new Vector3(0f, 0f, 22f);
             var pillar = Mat("GatePillar", new Color(0.45f, 0.35f, 0.25f));
-            Solid("Pillar_W", new Vector3(-2.8f, 2f, 22f), new Vector3(0.8f, 4f, 0.8f), pillar, gate);
-            Solid("Pillar_E", new Vector3(2.8f, 2f, 22f), new Vector3(0.8f, 4f, 0.8f), pillar, gate);
-            Solid("Arch", new Vector3(0f, 4.2f, 22f), new Vector3(6.4f, 0.6f, 0.9f), Mat("GateArch", new Color(0.75f, 0.3f, 0.2f)), gate);
+            var pillarW = Solid("Pillar_W", new Vector3(-2.8f, 2f, 22f), new Vector3(0.8f, 4f, 0.8f), pillar, gate);
+            var pillarE = Solid("Pillar_E", new Vector3(2.8f, 2f, 22f), new Vector3(0.8f, 4f, 0.8f), pillar, gate);
+            var arch = Solid("Arch", new Vector3(0f, 4.2f, 22f), new Vector3(6.4f, 0.6f, 0.9f), Mat("GateArch", new Color(0.75f, 0.3f, 0.2f)), gate);
+            // Blender gate: stone pillars with lanterns and a voussoir arch, facing into the market.
+            if (PlaceModel(TownModelPath, "Gate", gate, new Vector3(0f, 0f, 22f), Quaternion.Euler(0f, 180f, 0f), m => TownMat("Gate", m)) > 0)
+            {
+                ColliderOnly(pillarW);
+                ColliderOnly(pillarE);
+                ColliderOnly(arch);
+            }
             // Bars close the gate until the escape phase.
-            var bars = Solid("GateBars", new Vector3(0f, 1.6f, 22f), new Vector3(4.8f, 3.2f, 0.2f), Mat("GateBars", new Color(0.2f, 0.2f, 0.25f), 0.6f), gate);
+            // Unscaled group holding the bars' collider and their Blender model side by side; the gate
+            // toggles the group, so opening it removes both.
+            var barsGroup = new GameObject("GateBars (closed)");
+            barsGroup.transform.SetParent(gate, false);
+            barsGroup.transform.position = new Vector3(0f, 0f, 22f);
+            var bars = Solid("GateBarsCollider", new Vector3(0f, 1.6f, 22f), new Vector3(4.8f, 3.2f, 0.2f), Mat("GateBars", new Color(0.2f, 0.2f, 0.25f), 0.6f), barsGroup.transform);
+            if (PlaceModel(TownModelPath, "GateBars", barsGroup.transform, new Vector3(0f, 0f, 22f), Quaternion.Euler(0f, 180f, 0f), m => TownMat("GateBars", m)) > 0)
+                ColliderOnly(bars);
             bars.isStatic = false;
             // Bars mustn't carve the NavMesh: the way out exists, it's just locked.
             bars.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
@@ -713,9 +796,9 @@ namespace Shift.Editor
             var court = Mat("Courtyard", new Color(0.28f, 0.24f, 0.34f), 0.2f);
             Solid("Courtyard_Ground", new Vector3(0f, -0.25f, 24.8f), new Vector3(5.6f, 0.5f, 5f), court, gate);
             var wall = Mat("Wall", new Color(0.32f, 0.26f, 0.42f));
-            Solid("Courtyard_W", new Vector3(-3.1f, 1.7f, 24.8f), new Vector3(0.6f, 3.4f, 5f), wall, gate);
-            Solid("Courtyard_E", new Vector3(3.1f, 1.7f, 24.8f), new Vector3(0.6f, 3.4f, 5f), wall, gate);
-            Solid("Courtyard_N", new Vector3(0f, 1.7f, 27.6f), new Vector3(6.8f, 3.4f, 0.6f), wall, gate);
+            SkinWall(Solid("Courtyard_W", new Vector3(-3.1f, 1.7f, 24.8f), new Vector3(0.6f, 3.4f, 5f), wall, gate));
+            SkinWall(Solid("Courtyard_E", new Vector3(3.1f, 1.7f, 24.8f), new Vector3(0.6f, 3.4f, 5f), wall, gate));
+            SkinWall(Solid("Courtyard_N", new Vector3(0f, 1.7f, 27.6f), new Vector3(6.8f, 3.4f, 0.6f), wall, gate));
             Decor("EscapeGlow", new Vector3(0f, 0.02f, 25.6f), new Vector3(4.6f, 0.02f, 2.6f), Mat("EscapeGlow", new Color(0.4f, 1f, 0.7f), 0.1f, true, 1.5f));
 
             var zoneGo = new GameObject("EscapeZone");
@@ -735,7 +818,7 @@ namespace Shift.Editor
             beacon.intensity = 3f;
             beacon.shadows = LightShadows.None;
 
-            gate.gameObject.AddComponent<EscapeGate>().Configure(bars, zone, beacon);
+            gate.gameObject.AddComponent<EscapeGate>().Configure(barsGroup, zone, beacon);
         }
 
         private static void BuildLanterns()
@@ -939,6 +1022,15 @@ namespace Shift.Editor
                 var lights = new List<Transform>();
                 foreach (var l in lanterns.GetComponentsInChildren<Light>(true)) lights.Add(l.transform);
                 MeshMerge.Merge(lanterns, "Lanterns", ShadowCastingMode.Off, lights.ToArray());
+            }
+            if (_wallsVisual != null) MeshMerge.Merge(_wallsVisual.gameObject, "Walls", ShadowCastingMode.On);
+            int si = 0;
+            foreach (var sv in ShopVisuals)
+            {
+                MeshMerge.Merge(sv.gameObject, "Shops_" + si++, ShadowCastingMode.On);
+                // Glowing windows and flat doors sit on the walls: no separate shadow pass needed.
+                foreach (var r in sv.GetComponentsInChildren<MeshRenderer>())
+                    if (r.name.Contains("WindowGlow") || r.name.Contains("M_Door")) r.shadowCastingMode = ShadowCastingMode.Off;
             }
             var gate = GameObject.Find("EscapeGate");
             if (gate != null)
