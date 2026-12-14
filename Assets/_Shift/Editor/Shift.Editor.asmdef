@@ -1,8 +1,24 @@
 {
   "name": "Shift.Editor",
   "rootNamespace": "Shift.Editor",
-  "references": ["Shift.Core","Shift.Match","Shift.UI","UnityEngine.UI","Unity.RenderPipelines.Universal.Runtime","Unity.AI.Navigation"],
-  "includePlatforms": ["Editor"],
+  "references": [
+    "Shift.Core",
+    "Shift.Match",
+    "Shift.Players",
+    "Shift.Movement",
+    "Shift.Disguise",
+    "Shift.Maps",
+    "Shift.UI",
+    "Shift.Audio",
+    "Shift.SaveSystem",
+    "UnityEngine.UI",
+    "Unity.InputSystem",
+    "Unity.RenderPipelines.Universal.Runtime",
+    "Unity.AI.Navigation"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
   "excludePlatforms": [],
   "allowUnsafeCode": false,
   "overrideReferences": false,

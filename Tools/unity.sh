@@ -4,6 +4,7 @@
 #   Tools/unity.sh test      # compile + edit-mode tests   -> Logs/tests.xml
 #   Tools/unity.sh playtest  # play-mode tests             -> Logs/playtests.xml
 #   Tools/unity.sh apk       # Builds/Android/SHIFT-<ver>-dev.apk
+#   Tools/unity.sh shots     # render map review images -> Logs/shots/*.png
 #   Tools/unity.sh mac       # Builds/Mac/SHIFT.app (second player for multiplayer tests)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,5 +19,6 @@ case "${1:-test}" in
   playtest) "$UNITY" -batchmode -projectPath "$ROOT" -runTests -testPlatform PlayMode -testResults "$ROOT/Logs/playtests.xml" -logFile "$ROOT/Logs/playtests.log" ;;
   apk)      "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget Android -executeMethod Shift.Editor.BuildScript.BuildAndroidDevApk -logFile "$ROOT/Logs/build-android.log" ;;
   mac)      "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget OSXUniversal -executeMethod Shift.Editor.BuildScript.BuildMac -logFile "$ROOT/Logs/build-mac.log" ;;
+  shots)    "$UNITY" -batchmode -quit -projectPath "$ROOT" -executeMethod Shift.Editor.Screenshots.CaptureMap -logFile "$ROOT/Logs/shots.log" ;;
   *) echo "unknown command: $1"; exit 1 ;;
 esac

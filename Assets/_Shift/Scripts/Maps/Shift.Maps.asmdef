@@ -1,0 +1,14 @@
+{
+  "name": "Shift.Maps",
+  "rootNamespace": "Shift.Maps",
+  "references": ["Shift.Core","Shift.Players","Shift.Audio"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

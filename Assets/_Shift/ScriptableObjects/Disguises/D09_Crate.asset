@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fdca07df9d65442f38e12ebbf3219539, type: 3}
+  m_Name: D09_Crate
+  m_EditorClassIdentifier: Shift.Disguise::Shift.Disguise.DisguiseDefinition
+  id: 9
+  displayName: Crate
+  prefab: {fileID: 3164348570546875222, guid: 78d05d1b77e88464c970c4e89acaafb2, type: 3}
+  size: {x: 0.8, y: 0.8, z: 0.8}
+  moveSpeedMultiplier: 0.65
+  canJump: 1
+  uiColor: {r: 0.55, g: 0.36, b: 0.2, a: 1}

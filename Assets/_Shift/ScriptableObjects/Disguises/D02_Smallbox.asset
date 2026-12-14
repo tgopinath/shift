@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fdca07df9d65442f38e12ebbf3219539, type: 3}
+  m_Name: D02_Smallbox
+  m_EditorClassIdentifier: Shift.Disguise::Shift.Disguise.DisguiseDefinition
+  id: 2
+  displayName: Small box
+  prefab: {fileID: 9221277737021402320, guid: 9f47a7e140b2c424caf078e966e784c5, type: 3}
+  size: {x: 0.5, y: 0.4, z: 0.5}
+  moveSpeedMultiplier: 0.9
+  canJump: 1
+  uiColor: {r: 0.78, g: 0.6, b: 0.38, a: 1}

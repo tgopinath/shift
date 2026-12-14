@@ -1,7 +1,7 @@
 {
   "name": "Shift.UI",
   "rootNamespace": "Shift.UI",
-  "references": ["Shift.Core","Shift.Match","Shift.Networking","Unity.InputSystem","UnityEngine.UI"],
+  "references": ["Shift.Core","Shift.Match","Shift.Networking","Shift.Players","Shift.Movement","Shift.Disguise","Shift.SaveSystem","Shift.Audio","Unity.InputSystem","UnityEngine.UI"],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

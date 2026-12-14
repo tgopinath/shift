@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fdca07df9d65442f38e12ebbf3219539, type: 3}
+  m_Name: D03_Largebox
+  m_EditorClassIdentifier: Shift.Disguise::Shift.Disguise.DisguiseDefinition
+  id: 3
+  displayName: Large box
+  prefab: {fileID: 218976579494837118, guid: 37b1fe1e05c764ec89311c7ed1e025a9, type: 3}
+  size: {x: 1, y: 0.9, z: 1}
+  moveSpeedMultiplier: 0.6
+  canJump: 0
+  uiColor: {r: 0.7, g: 0.52, b: 0.32, a: 1}

@@ -1,14 +1,33 @@
 {
   "name": "Shift.Tests.EditMode",
   "rootNamespace": "Shift.Tests",
-  "references": ["UnityEngine.TestRunner","UnityEditor.TestRunner","Shift.Core","Shift.Match","Shift.Networking"],
-  "includePlatforms": ["Editor"],
+  "references": [
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner",
+    "Shift.Core",
+    "Shift.Match",
+    "Shift.Networking",
+    "Shift.Players",
+    "Shift.Movement",
+    "Shift.Disguise",
+    "Shift.Maps",
+    "Shift.UI",
+    "Shift.SaveSystem",
+    "UnityEngine.UI"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
   "excludePlatforms": [],
   "allowUnsafeCode": false,
   "overrideReferences": true,
-  "precompiledReferences": ["nunit.framework.dll"],
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
   "autoReferenced": false,
-  "defineConstraints": ["UNITY_INCLUDE_TESTS"],
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
   "versionDefines": [],
   "noEngineReferences": false
 }

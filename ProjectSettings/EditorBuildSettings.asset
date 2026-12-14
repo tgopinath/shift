@@ -8,5 +8,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/_Shift/Scenes/Bootstrap/Bootstrap.unity
     guid: 78d479934dc494ca09c7aa267c488b97
+  - enabled: 1
+    path: Assets/_Shift/Scenes/NightBazaar/NightBazaar.unity
+    guid: e49f23c2749aa46f3867112c21b66b7c
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

@@ -20,15 +20,17 @@ namespace Shift.Editor
         public const string Root = "Assets/_Shift";
         public const string BootstrapScene = Root + "/Scenes/Bootstrap/Bootstrap.unity";
         public const string MatchSettingsPath = Root + "/ScriptableObjects/MatchSettings/DefaultMatchSettings.asset";
-        public const string Version = "0.1.0";
-        public const int VersionCode = 1;
+        public const string Version = "0.2.0";
+        public const int VersionCode = 2;
 
         [MenuItem("SHIFT/Setup Project")]
         public static void SetupAll()
         {
             ApplyPlayerSettings();
             EnsureMatchSettings();
+            ContentBuilder.EnsureLayers();
             CreateBootstrapScene();
+            ContentBuilder.BuildAll();
             ApplyBuildScenes();
             AssetDatabase.SaveAssets();
             Debug.Log("[SHIFT] Project setup complete.");
@@ -143,7 +145,12 @@ namespace Shift.Editor
             text.fontSize = 40;
             text.color = new Color(1f, 0.8f, 0.35f);
             text.text = "SHIFT";
+            text.fontSize = 28;
+            text.color = new Color(0.75f, 0.72f, 0.88f);
             canvasGo.AddComponent<BootstrapStatus>().Bind(text);
+            canvasGo.AddComponent<GraphicRaycaster>();
+            canvasGo.AddComponent<BootstrapMenu>();
+            ContentBuilder.CreateEventSystem();
 
             Directory.CreateDirectory(Path.GetDirectoryName(BootstrapScene));
             EditorSceneManager.SaveScene(scene, BootstrapScene);
@@ -158,7 +165,11 @@ namespace Shift.Editor
 
         public static void ApplyBuildScenes()
         {
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(BootstrapScene, true) };
+            EditorBuildSettings.scenes = new[]
+            {
+                new EditorBuildSettingsScene(BootstrapScene, true),
+                new EditorBuildSettingsScene(ContentBuilder.NightBazaarScene, true),
+            };
         }
 
         private static Material Mat(string name, Color color, bool emissive = false)

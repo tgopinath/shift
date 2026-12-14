@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cdad05416333f46a48217841134f221f, type: 3}
+  m_Name: DisguiseCatalog
+  m_EditorClassIdentifier: Shift.Disguise::Shift.Disguise.DisguiseCatalog
+  disguises:
+  - {fileID: 11400000, guid: 831c3a1a2533041b68b4b525d596d971, type: 2}
+  - {fileID: 11400000, guid: 53a71a17879634394837b48b0fa8d3a4, type: 2}
+  - {fileID: 11400000, guid: 0818ca80117734df0a329ab599b0787b, type: 2}
+  - {fileID: 11400000, guid: 0270b0859eff844c582ce2e79031da74, type: 2}
+  - {fileID: 11400000, guid: fdc9507b2ee7e440f8fbb1ae72ea8b08, type: 2}
+  - {fileID: 11400000, guid: 58e595f057fdc45ecbc0525ce447f9ed, type: 2}
+  - {fileID: 11400000, guid: cd488b3ad7cbe44f9aecb1441e24f03f, type: 2}
+  - {fileID: 11400000, guid: 549e7107d3384400c9f7c148c77e2619, type: 2}
+  - {fileID: 11400000, guid: 1b4ad9ae045674f17a0c94b57c1a919e, type: 2}
+  - {fileID: 11400000, guid: 0a74b98e504464b7fa6d709fe365a4cc, type: 2}
+  transformCooldownSeconds: 3
+  rotateStepDegrees: 45

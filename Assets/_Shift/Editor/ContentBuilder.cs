@@ -1,0 +1,701 @@
+using System.Collections.Generic;
+using Shift.Core;
+using Shift.Disguise;
+using Shift.Maps;
+using Shift.Movement;
+using Shift.Players;
+using Shift.UI;
+using Unity.AI.Navigation;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.Rendering;
+using UnityEngine.UI;
+
+namespace Shift.Editor
+{
+    /// <summary>
+    /// Generates Phase 2 content: layers, placeholder disguise props, the player prefab and the
+    /// greybox Night Bazaar scene with a baked NavMesh. Re-runnable: assets are overwritten in place
+    /// (GUIDs kept), so references stay valid. Placeholder art is replaced in Phase 5.
+    /// </summary>
+    public static class ContentBuilder
+    {
+        private const string Root = ShiftProjectSetup.Root;
+        private const string MatDir = Root + "/Art/Materials";
+        private const string DisguisePrefabDir = Root + "/Prefabs/Disguises";
+        private const string DisguiseDataDir = Root + "/ScriptableObjects/Disguises";
+        private const string PlayerPrefabPath = Root + "/Prefabs/Players/Player.prefab";
+        private const string MovementSettingsPath = Root + "/ScriptableObjects/Characters/MovementSettings.asset";
+        private const string CatalogPath = DisguiseDataDir + "/DisguiseCatalog.asset";
+        public const string NightBazaarScene = Root + "/Scenes/NightBazaar/NightBazaar.unity";
+        private const string NavMeshDataPath = Root + "/Scenes/NightBazaar/NightBazaar_NavMesh.asset";
+
+        [MenuItem("SHIFT/Build Phase 2 Content")]
+        public static void BuildAll()
+        {
+            EnsureLayers();
+            var catalog = BuildDisguises();
+            var player = BuildPlayerPrefab(catalog);
+            BuildNightBazaar(player);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[SHIFT] Phase 2 content built.");
+        }
+
+        // ---------------- layers ----------------
+
+        public static void EnsureLayers()
+        {
+            var tagManager = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/TagManager.asset")[0]);
+            var layers = tagManager.FindProperty("layers");
+            void Set(int index, string name) => layers.GetArrayElementAtIndex(index).stringValue = name;
+            Set(ShiftLayers.Player, ShiftLayers.PlayerName);
+            Set(ShiftLayers.Environment, ShiftLayers.EnvironmentName);
+            Set(ShiftLayers.Prop, ShiftLayers.PropName);
+            tagManager.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // ---------------- materials ----------------
+
+        private static readonly Dictionary<string, Material> MatCache = new Dictionary<string, Material>();
+
+        private static Material Mat(string name, Color color, float smooth = 0.2f, bool emissive = false, float emissionBoost = 2.5f)
+        {
+            if (MatCache.TryGetValue(name, out var cached) && cached != null) return cached;
+            string path = $"{MatDir}/M_{name}.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.SetColor("_BaseColor", color);
+            mat.SetFloat("_Smoothness", smooth);
+            mat.enableInstancing = true;
+            if (emissive)
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", color * emissionBoost);
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            }
+            else
+            {
+                mat.DisableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", Color.black);
+            }
+            EditorUtility.SetDirty(mat);
+            MatCache[name] = mat;
+            return mat;
+        }
+
+        private static Material ParticleMat()
+        {
+            string path = $"{MatDir}/M_ParticlePuff.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.SetColor("_BaseColor", Color.white);
+            // Transparent, alpha-blended
+            mat.SetFloat("_Surface", 1f);
+            mat.SetFloat("_Blend", 0f);
+            mat.renderQueue = (int)RenderQueue.Transparent;
+            mat.SetOverrideTag("RenderType", "Transparent");
+            mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            mat.SetInt("_ZWrite", 0);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        // Palette
+        private static Material Wood => Mat("Wood", new Color(0.62f, 0.4f, 0.22f));
+        private static Material WoodDark => Mat("WoodDark", new Color(0.36f, 0.22f, 0.13f));
+        private static Material Cardboard => Mat("Cardboard", new Color(0.78f, 0.6f, 0.38f));
+        private static Material Metal => Mat("Metal", new Color(0.3f, 0.3f, 0.36f), 0.5f);
+        private static Material Clay => Mat("Clay", new Color(0.78f, 0.38f, 0.26f));
+        private static Material Leaf => Mat("Leaf", new Color(0.26f, 0.6f, 0.36f));
+        private static Material Wicker => Mat("Wicker", new Color(0.72f, 0.55f, 0.3f));
+        private static Material Glow => Mat("LanternGlow", new Color(1f, 0.68f, 0.22f), 0.1f, true, 3f);
+        private static Material Ceramic => Mat("Ceramic", new Color(0.32f, 0.5f, 0.82f), 0.6f);
+
+        // ---------------- primitives ----------------
+
+        private static GameObject Prim(PrimitiveType type, string name, Transform parent, Vector3 pos, Vector3 scale, Material mat, bool keepCollider = false, Quaternion? rot = null)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            go.transform.localRotation = rot ?? Quaternion.identity;
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            if (!keepCollider) Object.DestroyImmediate(go.GetComponent<Collider>());
+            return go;
+        }
+
+        /// <summary>Cylinder standing on y = baseY with diameter d and height h.</summary>
+        private static GameObject Cyl(string name, Transform parent, float baseY, float d, float h, Material mat, float x = 0f, float z = 0f) =>
+            Prim(PrimitiveType.Cylinder, name, parent, new Vector3(x, baseY + h * 0.5f, z), new Vector3(d, h * 0.5f, d), mat);
+
+        private static GameObject Box(string name, Transform parent, Vector3 center, Vector3 size, Material mat) =>
+            Prim(PrimitiveType.Cube, name, parent, center, size, mat);
+
+        private static void SetLayerRecursive(GameObject go, int layer)
+        {
+            foreach (var t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = layer;
+        }
+
+        // ---------------- disguises ----------------
+
+        private struct Spec
+        {
+            public byte Id; public string Name; public Vector3 Size; public float Speed; public bool Jump; public Color Ui;
+            public System.Action<Transform> Build;
+        }
+
+        private static List<Spec> Specs() => new List<Spec>
+        {
+            new Spec { Id = 1, Name = "Barrel", Size = new Vector3(0.7f, 1f, 0.7f), Speed = 0.65f, Jump = true, Ui = new Color(0.62f, 0.4f, 0.22f), Build = t =>
+            {
+                Cyl("Body", t, 0f, 0.7f, 1f, Wood);
+                Cyl("RingLow", t, 0.18f, 0.72f, 0.06f, Metal);
+                Cyl("RingHigh", t, 0.76f, 0.72f, 0.06f, Metal);
+            }},
+            new Spec { Id = 2, Name = "Small box", Size = new Vector3(0.5f, 0.4f, 0.5f), Speed = 0.9f, Jump = true, Ui = new Color(0.78f, 0.6f, 0.38f), Build = t =>
+            {
+                Box("Body", t, new Vector3(0, 0.2f, 0), new Vector3(0.5f, 0.4f, 0.5f), Cardboard);
+                Box("Tape", t, new Vector3(0, 0.401f, 0), new Vector3(0.08f, 0.005f, 0.5f), Mat("Tape", new Color(0.86f, 0.8f, 0.6f)));
+            }},
+            new Spec { Id = 3, Name = "Large box", Size = new Vector3(1f, 0.9f, 1f), Speed = 0.6f, Jump = false, Ui = new Color(0.7f, 0.52f, 0.32f), Build = t =>
+            {
+                Box("Body", t, new Vector3(0, 0.45f, 0), new Vector3(1f, 0.9f, 1f), Cardboard);
+                Box("Tape", t, new Vector3(0, 0.901f, 0), new Vector3(0.12f, 0.005f, 1f), Mat("Tape", new Color(0.86f, 0.8f, 0.6f)));
+            }},
+            new Spec { Id = 4, Name = "Chair", Size = new Vector3(0.5f, 0.95f, 0.5f), Speed = 0.75f, Jump = true, Ui = new Color(0.5f, 0.3f, 0.18f), Build = t =>
+            {
+                Box("Seat", t, new Vector3(0, 0.46f, 0), new Vector3(0.5f, 0.07f, 0.5f), Wood);
+                for (int i = 0; i < 4; i++)
+                    Box("Leg" + i, t, new Vector3((i % 2 == 0 ? -1 : 1) * 0.21f, 0.21f, (i < 2 ? -1 : 1) * 0.21f), new Vector3(0.06f, 0.42f, 0.06f), WoodDark);
+                Box("Back", t, new Vector3(0, 0.72f, -0.22f), new Vector3(0.5f, 0.46f, 0.06f), Wood);
+            }},
+            new Spec { Id = 5, Name = "Small table", Size = new Vector3(0.9f, 0.75f, 0.6f), Speed = 0.6f, Jump = false, Ui = new Color(0.45f, 0.28f, 0.16f), Build = t =>
+            {
+                Box("Top", t, new Vector3(0, 0.72f, 0), new Vector3(0.9f, 0.06f, 0.6f), Wood);
+                for (int i = 0; i < 4; i++)
+                    Box("Leg" + i, t, new Vector3((i % 2 == 0 ? -1 : 1) * 0.39f, 0.35f, (i < 2 ? -1 : 1) * 0.24f), new Vector3(0.06f, 0.7f, 0.06f), WoodDark);
+            }},
+            new Spec { Id = 6, Name = "Plant pot", Size = new Vector3(0.6f, 1f, 0.6f), Speed = 0.7f, Jump = true, Ui = new Color(0.3f, 0.6f, 0.36f), Build = t =>
+            {
+                Cyl("Pot", t, 0f, 0.45f, 0.45f, Clay);
+                Prim(PrimitiveType.Sphere, "Foliage", t, new Vector3(0, 0.72f, 0), new Vector3(0.6f, 0.56f, 0.6f), Leaf);
+            }},
+            new Spec { Id = 7, Name = "Fruit basket", Size = new Vector3(0.55f, 0.45f, 0.55f), Speed = 0.9f, Jump = true, Ui = new Color(0.9f, 0.45f, 0.25f), Build = t =>
+            {
+                Cyl("Basket", t, 0f, 0.55f, 0.28f, Wicker);
+                var fruit = new[] { Mat("Orange", new Color(1f, 0.55f, 0.1f)), Mat("Apple", new Color(0.85f, 0.15f, 0.2f)), Mat("Lime", new Color(0.55f, 0.85f, 0.2f)) };
+                for (int i = 0; i < 5; i++)
+                {
+                    float a = i * Mathf.PI * 2f / 5f;
+                    Prim(PrimitiveType.Sphere, "Fruit" + i, t, new Vector3(Mathf.Cos(a) * 0.14f, 0.32f, Mathf.Sin(a) * 0.14f), Vector3.one * 0.16f, fruit[i % 3]);
+                }
+                Prim(PrimitiveType.Sphere, "FruitTop", t, new Vector3(0, 0.38f, 0), Vector3.one * 0.15f, fruit[0]);
+            }},
+            new Spec { Id = 8, Name = "Lantern", Size = new Vector3(0.32f, 0.65f, 0.32f), Speed = 0.95f, Jump = true, Ui = new Color(1f, 0.7f, 0.25f), Build = t =>
+            {
+                Cyl("Base", t, 0f, 0.32f, 0.08f, Metal);
+                Cyl("Glass", t, 0.08f, 0.26f, 0.42f, Glow);
+                Cyl("Cap", t, 0.5f, 0.3f, 0.07f, Metal);
+                Cyl("Handle", t, 0.57f, 0.06f, 0.08f, Metal);
+            }},
+            new Spec { Id = 9, Name = "Crate", Size = new Vector3(0.8f, 0.8f, 0.8f), Speed = 0.65f, Jump = true, Ui = new Color(0.55f, 0.36f, 0.2f), Build = t =>
+            {
+                Box("Body", t, new Vector3(0, 0.4f, 0), new Vector3(0.8f, 0.8f, 0.8f), Wood);
+                for (int i = 0; i < 2; i++)
+                {
+                    float y = i == 0 ? 0.15f : 0.65f;
+                    Box("PlankF" + i, t, new Vector3(0, y, 0.405f), new Vector3(0.8f, 0.1f, 0.02f), WoodDark);
+                    Box("PlankB" + i, t, new Vector3(0, y, -0.405f), new Vector3(0.8f, 0.1f, 0.02f), WoodDark);
+                    Box("PlankL" + i, t, new Vector3(-0.405f, y, 0), new Vector3(0.02f, 0.1f, 0.8f), WoodDark);
+                    Box("PlankR" + i, t, new Vector3(0.405f, y, 0), new Vector3(0.02f, 0.1f, 0.8f), WoodDark);
+                }
+            }},
+            new Spec { Id = 10, Name = "Vase", Size = new Vector3(0.4f, 0.7f, 0.4f), Speed = 0.85f, Jump = true, Ui = new Color(0.32f, 0.5f, 0.82f), Build = t =>
+            {
+                Prim(PrimitiveType.Sphere, "Bulb", t, new Vector3(0, 0.25f, 0), new Vector3(0.4f, 0.46f, 0.4f), Ceramic);
+                Cyl("Neck", t, 0.4f, 0.18f, 0.24f, Ceramic);
+                Cyl("Lip", t, 0.62f, 0.24f, 0.06f, Ceramic);
+            }},
+        };
+
+        public static DisguiseCatalog BuildDisguises()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<DisguiseCatalog>(CatalogPath);
+            if (catalog == null)
+            {
+                catalog = ScriptableObject.CreateInstance<DisguiseCatalog>();
+                AssetDatabase.CreateAsset(catalog, CatalogPath);
+            }
+            catalog.disguises.Clear();
+
+            foreach (var spec in Specs())
+            {
+                string file = spec.Name.Replace(" ", "");
+                var root = new GameObject("Disguise_" + file);
+                spec.Build(root.transform);
+                var col = root.AddComponent<BoxCollider>();
+                col.size = spec.Size;
+                col.center = new Vector3(0f, spec.Size.y * 0.5f, 0f);
+                root.AddComponent<DisguiseProp>().DisguiseId = spec.Id;
+                SetLayerRecursive(root, ShiftLayers.Prop);
+                foreach (var r in root.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.On;
+
+                string prefabPath = $"{DisguisePrefabDir}/Disguise_{file}.prefab";
+                var prefab = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                Object.DestroyImmediate(root);
+
+                string defPath = $"{DisguiseDataDir}/D{spec.Id:00}_{file}.asset";
+                var def = AssetDatabase.LoadAssetAtPath<DisguiseDefinition>(defPath);
+                if (def == null)
+                {
+                    def = ScriptableObject.CreateInstance<DisguiseDefinition>();
+                    AssetDatabase.CreateAsset(def, defPath);
+                }
+                def.id = spec.Id;
+                def.displayName = spec.Name;
+                def.prefab = prefab;
+                def.size = spec.Size;
+                def.moveSpeedMultiplier = spec.Speed;
+                def.canJump = spec.Jump;
+                def.uiColor = spec.Ui;
+                EditorUtility.SetDirty(def);
+                catalog.disguises.Add(def);
+            }
+
+            EditorUtility.SetDirty(catalog);
+            var errors = catalog.Validate();
+            if (errors.Count > 0) throw new System.InvalidOperationException("Disguise catalog invalid: " + string.Join("; ", errors));
+            return catalog;
+        }
+
+        // ---------------- player ----------------
+
+        public static GameObject BuildPlayerPrefab(DisguiseCatalog catalog)
+        {
+            var settings = AssetDatabase.LoadAssetAtPath<MovementSettings>(MovementSettingsPath);
+            if (settings == null)
+            {
+                settings = ScriptableObject.CreateInstance<MovementSettings>();
+                AssetDatabase.CreateAsset(settings, MovementSettingsPath);
+            }
+
+            var root = new GameObject("Player");
+            var cc = root.AddComponent<CharacterController>();
+            cc.radius = settings.bodyRadius;
+            cc.height = settings.bodyHeight;
+            cc.center = new Vector3(0, settings.bodyHeight * 0.5f, 0);
+            cc.slopeLimit = 46f;
+            cc.stepOffset = 0.3f;
+            cc.skinWidth = 0.04f;
+
+            var human = new GameObject("HumanVisual");
+            human.transform.SetParent(root.transform, false);
+            var bodyMat = Mat("PlayerBody", new Color(0.2f, 0.75f, 0.78f), 0.35f);
+            Prim(PrimitiveType.Capsule, "Body", human.transform, new Vector3(0, 0.9f, 0), new Vector3(0.7f, 0.9f, 0.7f), bodyMat);
+            Box("Visor", human.transform, new Vector3(0, 1.45f, 0.27f), new Vector3(0.42f, 0.16f, 0.2f), Mat("Visor", new Color(1f, 0.72f, 0.3f), 0.8f, true, 1.5f));
+            Box("Pack", human.transform, new Vector3(0, 1.05f, -0.33f), new Vector3(0.4f, 0.5f, 0.18f), Mat("PlayerPack", new Color(0.35f, 0.25f, 0.6f)));
+
+            var disguiseRoot = new GameObject("DisguiseVisual");
+            disguiseRoot.transform.SetParent(root.transform, false);
+
+            root.AddComponent<PlayerRoot>();
+            var motor = root.AddComponent<PlayerMotor>();
+            motor.SetSettings(settings);
+            var disguise = root.AddComponent<DisguiseController>();
+            disguise.Configure(catalog, human, true, ParticleMat());
+            var so = new SerializedObject(disguise);
+            so.FindProperty("disguiseRoot").objectReferenceValue = disguiseRoot.transform;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            root.AddComponent<Interactor>();
+
+            SetLayerRecursive(root, ShiftLayers.Player);
+            var prefab = PrefabUtility.SaveAsPrefabAsset(root, PlayerPrefabPath);
+            Object.DestroyImmediate(root);
+            return prefab;
+        }
+
+        // ---------------- Night Bazaar ----------------
+
+        private static Transform _env, _props;
+        private static int _propCount;
+
+        public static void BuildNightBazaar(GameObject playerPrefab)
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            _propCount = 0;
+
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.32f, 0.28f, 0.55f);
+            RenderSettings.ambientEquatorColor = new Color(0.24f, 0.18f, 0.36f);
+            RenderSettings.ambientGroundColor = new Color(0.1f, 0.08f, 0.14f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = new Color(0.08f, 0.07f, 0.18f);
+            RenderSettings.fogStartDistance = 22f;
+            RenderSettings.fogEndDistance = 70f;
+            RenderSettings.skybox = null;
+
+            var moon = new GameObject("Moonlight").AddComponent<Light>();
+            moon.type = LightType.Directional;
+            moon.color = new Color(0.6f, 0.66f, 1f);
+            moon.intensity = 0.75f;
+            moon.shadows = LightShadows.Soft;
+            moon.shadowStrength = 0.75f;
+            moon.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
+
+            _env = new GameObject("Environment").transform;
+            _props = new GameObject("Props").transform;
+
+            BuildGroundAndWalls();
+            BuildStreetStalls();
+            BuildShops();
+            BuildStorageRoom();
+            BuildRooftop();
+            BuildEscapeGate();
+            BuildLanterns();
+            BuildShrines();
+            ScatterProps();
+
+            // Player, camera, HUD
+            var spawn = new GameObject("SpawnPoint").transform;
+            spawn.SetPositionAndRotation(new Vector3(0f, 0f, -16f), Quaternion.identity);
+
+            var player = (GameObject)PrefabUtility.InstantiatePrefab(playerPrefab);
+            player.transform.SetPositionAndRotation(spawn.position, spawn.rotation);
+
+            var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
+            var cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.06f, 0.05f, 0.15f);
+            cam.fieldOfView = 60f;
+            cam.nearClipPlane = 0.1f;
+            cam.farClipPlane = 90f;
+            camGo.AddComponent<AudioListener>();
+            var tpc = camGo.AddComponent<ThirdPersonCamera>();
+            tpc.SetTarget(player.transform);
+            camGo.transform.SetPositionAndRotation(spawn.position + new Vector3(0, 2.6f, -4.4f), Quaternion.Euler(15f, 0f, 0f));
+
+            var proot = player.GetComponent<PlayerRoot>();
+            var pso = new SerializedObject(proot);
+            pso.FindProperty("lookComponent").objectReferenceValue = tpc;
+            pso.ApplyModifiedPropertiesWithoutUndo();
+
+            var hud = new GameObject("HUD");
+            hud.AddComponent<TouchInputSource>();
+            var gameHud = hud.AddComponent<GameHud>();
+            var hso = new SerializedObject(gameHud);
+            hso.FindProperty("player").objectReferenceValue = proot;
+            hso.ApplyModifiedPropertiesWithoutUndo();
+            pso = new SerializedObject(proot);
+            pso.FindProperty("inputSourceComponent").objectReferenceValue = hud.GetComponent<TouchInputSource>();
+            pso.ApplyModifiedPropertiesWithoutUndo();
+
+            CreateEventSystem();
+            BakeNavMesh();
+
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(NightBazaarScene));
+            EditorSceneManager.SaveScene(scene, NightBazaarScene);
+            Debug.Log($"[SHIFT] Night Bazaar built with {_propCount} props.");
+        }
+
+        public static void CreateEventSystem()
+        {
+            var es = new GameObject("EventSystem");
+            es.AddComponent<EventSystem>();
+            es.AddComponent<InputSystemUIInputModule>(); // gets default UI actions on enable
+        }
+
+        private static GameObject Solid(string name, Vector3 center, Vector3 size, Material mat, Transform parent = null, Quaternion? rot = null)
+        {
+            var go = Prim(PrimitiveType.Cube, name, parent != null ? parent : _env, center, size, mat, true, rot);
+            go.transform.SetPositionAndRotation(center, rot ?? Quaternion.identity); // center is in world space
+            go.layer = ShiftLayers.Environment;
+            go.isStatic = true;
+            return go;
+        }
+
+        /// <summary>Visual-only geometry: no collider, so it neither blocks nor shapes the NavMesh.</summary>
+        private static GameObject Decor(string name, Vector3 center, Vector3 size, Material mat)
+        {
+            var go = Prim(PrimitiveType.Cube, name, _env, center, size, mat);
+            go.layer = ShiftLayers.Environment;
+            go.isStatic = true;
+            return go;
+        }
+
+        private static void BuildGroundAndWalls()
+        {
+            var ground = Solid("Ground", new Vector3(0, -0.25f, 0), new Vector3(44f, 0.5f, 44f), Mat("Cobble", new Color(0.2f, 0.19f, 0.27f), 0.15f));
+            Decor("StreetPaving", new Vector3(0, 0.005f, 0), new Vector3(6.4f, 0.01f, 44f), Mat("Paving", new Color(0.3f, 0.27f, 0.36f), 0.25f));
+            var wall = Mat("Wall", new Color(0.32f, 0.26f, 0.42f));
+            const float h = 3.4f, t = 0.6f, half = 22f;
+            Solid("Wall_S", new Vector3(0, h / 2, -half), new Vector3(44f + t, h, t), wall);
+            Solid("Wall_W", new Vector3(-half, h / 2, 0), new Vector3(t, h, 44f), wall);
+            Solid("Wall_E", new Vector3(half, h / 2, 0), new Vector3(t, h, 44f), wall);
+            // North wall in two parts around the escape gate (x -2.5..2.5).
+            Solid("Wall_N_W", new Vector3(-12.25f, h / 2, half), new Vector3(19.5f + t, h, t), wall);
+            Solid("Wall_N_E", new Vector3(12.25f, h / 2, half), new Vector3(19.5f + t, h, t), wall);
+        }
+
+        private static readonly Color[] Canopies =
+        {
+            new Color(0.95f, 0.45f, 0.2f), new Color(0.85f, 0.25f, 0.5f), new Color(0.2f, 0.65f, 0.7f),
+            new Color(0.95f, 0.75f, 0.25f), new Color(0.55f, 0.35f, 0.85f), new Color(0.3f, 0.75f, 0.45f),
+        };
+
+        private static readonly float[] StallZ = { -15f, -9f, -3.5f, 3.5f, 9f, 15f };
+
+        private static void BuildStreetStalls()
+        {
+            int c = 0;
+            foreach (int side in new[] { -1, 1 })
+            foreach (float z in StallZ)
+            {
+                var stall = new GameObject($"Stall_{(side < 0 ? "W" : "E")}_{z:0}").transform;
+                stall.SetParent(_env, false);
+                stall.position = new Vector3(side * 5.6f, 0f, z);
+                // Counter faces the street.
+                Solid("Counter", stall.position + new Vector3(0, 0.5f, 0), new Vector3(1.2f, 1f, 3f), Wood, stall);
+                foreach (var dz in new[] { -1.4f, 1.4f })
+                foreach (var dx in new[] { -0.75f, 0.75f })
+                    Solid("Post", stall.position + new Vector3(dx, 1.22f, dz), new Vector3(0.12f, 2.44f, 0.12f), WoodDark, stall);
+                var canopyMat = Mat("Canopy" + (c % Canopies.Length), Canopies[c % Canopies.Length], 0.1f);
+                Solid("Canopy", stall.position + new Vector3(0, 2.7f, 0), new Vector3(2.2f, 0.08f, 3.4f), canopyMat, stall,
+                    Quaternion.Euler(0f, 0f, side * 12f));
+                c++;
+            }
+        }
+
+        private static void BuildShops()
+        {
+            var shopMat = Mat("Shop", new Color(0.4f, 0.3f, 0.48f));
+            var roof = Mat("ShopRoof", new Color(0.55f, 0.22f, 0.25f));
+            // West: two shops north of the cross alley. East: two shops south of it.
+            var shops = new (float x, float z)[] { (-15f, 6.5f), (-15f, 15.5f), (15f, -6.5f), (15f, -15.5f) };
+            foreach (var (x, z) in shops)
+            {
+                Solid($"Shop_{x:0}_{z:0}", new Vector3(x, 1.6f, z), new Vector3(9f, 3.2f, 6f), shopMat);
+                Solid($"ShopRoof_{x:0}_{z:0}", new Vector3(x, 3.3f, z), new Vector3(9.4f, 0.2f, 6.4f), roof);
+                Decor($"ShopSign_{x:0}_{z:0}", new Vector3(x - Mathf.Sign(x) * 4.55f, 2.4f, z), new Vector3(0.1f, 0.6f, 2.4f), Glow);
+            }
+        }
+
+        private static void BuildStorageRoom()
+        {
+            // North-east room: x 11..21, z 9..21, doorway on its west wall facing the alley.
+            var mat = Mat("Storage", new Color(0.36f, 0.3f, 0.3f));
+            const float h = 3.2f, t = 0.3f;
+            Solid("Storage_S", new Vector3(16.35f, h / 2, 9f), new Vector3(10.7f, h, t), mat);
+            Solid("Storage_W_S", new Vector3(11f, h / 2, 12.2f), new Vector3(t, h, 6.4f), mat);
+            Solid("Storage_W_N", new Vector3(11f, h / 2, 19.15f), new Vector3(t, h, 5.1f), mat);
+            Solid("Storage_Lintel", new Vector3(11f, 2.85f, 16f), new Vector3(t, 0.7f, 1.2f), mat);
+            Solid("Storage_Roof", new Vector3(16.35f, h + 0.1f, 15.35f), new Vector3(10.9f, 0.2f, 13f), Mat("ShopRoof", new Color(0.55f, 0.22f, 0.25f)));
+
+            // Door in the 1.2 m gap (z 15.4..16.6), hinge at the south jamb.
+            var frame = new GameObject("StorageDoor").transform;
+            frame.SetParent(_env, false);
+            frame.SetPositionAndRotation(new Vector3(11f, 0f, 15.35f), Quaternion.Euler(0f, -90f, 0f));
+            var hinge = new GameObject("Hinge").transform;
+            hinge.SetParent(frame, false);
+            var leaf = Solid("Leaf", Vector3.zero, new Vector3(1.15f, 2.3f, 0.1f), WoodDark, hinge);
+            leaf.transform.localPosition = new Vector3(0.6f, 1.15f, 0f);
+            leaf.transform.localRotation = Quaternion.identity;
+            leaf.isStatic = false;
+            // Trigger volume across the doorway so the door stays reachable from both sides, open or shut.
+            var reach = new GameObject("InteractVolume");
+            reach.transform.SetParent(frame, false);
+            reach.transform.localPosition = new Vector3(0.6f, 1.1f, 0f);
+            reach.layer = 2; // Ignore Raycast: not solid, not baked into the NavMesh
+            var trigger = reach.AddComponent<BoxCollider>();
+            trigger.isTrigger = true;
+            trigger.size = new Vector3(1.2f, 2.2f, 1.6f);
+            var door = frame.gameObject.AddComponent<Door>();
+            door.Configure(hinge, new Vector3(1.2f, 2.3f, 0.1f));
+            // Door leaf must not carve the NavMesh as a wall.
+            leaf.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
+        }
+
+        private static void BuildRooftop()
+        {
+            // South-west raised platform (x -21..-13, z -21..-14) at 2.4 m, ramp up from the north.
+            var stone = Mat("Rooftop", new Color(0.42f, 0.34f, 0.5f));
+            Solid("Rooftop", new Vector3(-17.35f, 1.2f, -17.85f), new Vector3(8.7f, 2.4f, 7.7f), stone);
+            const float rise = 2.4f, run = 6f;
+            float len = Mathf.Sqrt(rise * rise + run * run);
+            float angle = Mathf.Atan2(rise, run) * Mathf.Rad2Deg;
+            Solid("Ramp", new Vector3(-15f, rise / 2f - 0.12f, -14f + run / 2f), new Vector3(2.4f, 0.25f, len + 0.2f), WoodDark, null,
+                Quaternion.Euler(angle, 0f, 0f));
+            // Railing on the platform's open edges (leaves the ramp gap).
+            var rail = Mat("Rail", new Color(0.25f, 0.2f, 0.3f));
+            Solid("Rail_E", new Vector3(-13.05f, 2.85f, -17.85f), new Vector3(0.1f, 0.9f, 7.7f), rail);
+            Solid("Rail_N_W", new Vector3(-18.95f, 2.85f, -14.05f), new Vector3(5.5f, 0.9f, 0.1f), rail);
+            Solid("Rail_N_E", new Vector3(-13.4f, 2.85f, -14.05f), new Vector3(0.8f, 0.9f, 0.1f), rail);
+        }
+
+        private static void BuildEscapeGate()
+        {
+            var gate = new GameObject("EscapeGate").transform;
+            gate.SetParent(_env, false);
+            var pillar = Mat("GatePillar", new Color(0.45f, 0.35f, 0.25f));
+            Solid("Pillar_W", new Vector3(-2.8f, 2f, 22f), new Vector3(0.8f, 4f, 0.8f), pillar, gate);
+            Solid("Pillar_E", new Vector3(2.8f, 2f, 22f), new Vector3(0.8f, 4f, 0.8f), pillar, gate);
+            Solid("Arch", new Vector3(0f, 4.2f, 22f), new Vector3(6.4f, 0.6f, 0.9f), Mat("GateArch", new Color(0.75f, 0.3f, 0.2f)), gate);
+            // Closed bars until the escape phase (Phase 4 opens them).
+            var bars = Solid("GateBars", new Vector3(0f, 1.6f, 22f), new Vector3(4.8f, 3.2f, 0.2f), Mat("GateBars", new Color(0.2f, 0.2f, 0.25f), 0.6f), gate);
+            bars.name = "GateBars (closed)";
+        }
+
+        private static void BuildLanterns()
+        {
+            var poleMat = WoodDark;
+            var parent = new GameObject("Lanterns").transform;
+            parent.SetParent(_env, false);
+            for (float z = -18f; z <= 18f; z += 6f)
+            foreach (int side in new[] { -1, 1 })
+            {
+                Vector3 p = new Vector3(side * 2.9f, 0f, z + (side > 0 ? 3f : 0f));
+                if (Mathf.Abs(p.z) < 1.6f || p.z > 19.5f) continue; // keep the cross alley and gate clear
+                Solid("Pole", p + new Vector3(0, 1.6f, 0), new Vector3(0.12f, 3.2f, 0.12f), poleMat, parent);
+                var lamp = Prim(PrimitiveType.Sphere, "Lamp", parent, p + new Vector3(0, 3.25f, 0), Vector3.one * 0.45f, Glow);
+                lamp.isStatic = true;
+            }
+            // A few real lights for warm pools on the street (no shadows: mobile budget).
+            foreach (float z in new[] { -13f, -4.5f, 4.5f, 13f })
+            {
+                var l = new GameObject("StreetLight").AddComponent<Light>();
+                l.transform.SetParent(parent, false);
+                l.type = LightType.Point;
+                l.color = new Color(1f, 0.66f, 0.3f);
+                l.range = 9f;
+                l.intensity = 2.2f;
+                l.shadows = LightShadows.None;
+                l.transform.position = new Vector3(0f, 3.2f, z);
+            }
+        }
+
+        private static void BuildShrines()
+        {
+            var places = new (string name, Vector3 pos)[]
+            {
+                ("Shrine_Alley", new Vector3(9.5f, 0f, 0f)),
+                ("Shrine_Rooftop", new Vector3(-19.5f, 2.4f, -19.5f)),
+                ("Shrine_Storage", new Vector3(19.5f, 0f, 19.5f)),
+            };
+            var stone = Mat("ShrineStone", new Color(0.5f, 0.45f, 0.55f));
+            var glass = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/M_ShrineGlass.mat");
+            if (glass == null)
+            {
+                glass = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                AssetDatabase.CreateAsset(glass, $"{MatDir}/M_ShrineGlass.mat");
+            }
+            glass.SetColor("_BaseColor", new Color(0.55f, 0.45f, 0.3f));
+            glass.EnableKeyword("_EMISSION");
+            glass.SetColor("_EmissionColor", Color.black);
+            EditorUtility.SetDirty(glass);
+
+            foreach (var (name, pos) in places)
+            {
+                var root = new GameObject(name).transform;
+                root.SetParent(_env, false);
+                root.position = pos;
+                Solid("Plinth", pos + new Vector3(0, 0.45f, 0), new Vector3(0.7f, 0.9f, 0.7f), stone, root);
+                var bowl = Prim(PrimitiveType.Sphere, "Flame", root, new Vector3(0, 1.1f, 0), Vector3.one * 0.45f, glass);
+                var light = new GameObject("Glow").AddComponent<Light>();
+                light.transform.SetParent(root, false);
+                light.transform.localPosition = new Vector3(0, 1.4f, 0);
+                light.type = LightType.Point;
+                light.range = 5f;
+                light.intensity = 2.5f;
+                light.color = new Color(1f, 0.7f, 0.25f);
+                light.shadows = LightShadows.None;
+                var station = root.gameObject.AddComponent<HoldStation>();
+                station.Configure("Lantern shrine", 3f, bowl.GetComponent<Renderer>(), light);
+            }
+        }
+
+        private static readonly Dictionary<byte, GameObject> PropPrefabs = new Dictionary<byte, GameObject>();
+
+        private static void Place(byte id, Vector3 pos, float yaw)
+        {
+            if (!PropPrefabs.TryGetValue(id, out var prefab))
+            {
+                var catalog = AssetDatabase.LoadAssetAtPath<DisguiseCatalog>(CatalogPath);
+                prefab = catalog.Get(id).prefab;
+                PropPrefabs[id] = prefab;
+            }
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, _props);
+            go.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
+            go.isStatic = true;
+            _propCount++;
+        }
+
+        private static void ScatterProps()
+        {
+            PropPrefabs.Clear();
+            // Beside every stall: one item on the street side, one tucked behind.
+            byte[] front = { 7, 1, 9, 6, 2, 10, 8, 1, 7, 9, 6, 3 };
+            byte[] back = { 3, 9, 1, 4, 3, 1, 9, 2, 1, 5, 3, 9 };
+            int i = 0;
+            foreach (int side in new[] { -1, 1 })
+            foreach (float z in StallZ)
+            {
+                Place(front[i], new Vector3(side * 4.55f, 0f, z + 1.95f), i * 37f);
+                Place(back[i], new Vector3(side * 7.0f, 0f, z - 1.0f), i * 53f);
+                i++;
+            }
+            // Café corner on the cross alley.
+            Place(5, new Vector3(-8.5f, 0f, 0.6f), 0f);
+            Place(4, new Vector3(-8.5f, 0f, -0.4f), 180f);
+            Place(4, new Vector3(-9.4f, 0f, 0.6f), 90f);
+            Place(6, new Vector3(-10.8f, 0f, 1.3f), 0f);
+            // Storage room stock.
+            Place(9, new Vector3(13.0f, 0f, 20.0f), 0f);
+            Place(9, new Vector3(14.0f, 0f, 20.0f), 10f);
+            Place(3, new Vector3(16.5f, 0f, 19.6f), 0f);
+            Place(2, new Vector3(18.0f, 0f, 17.0f), 30f);
+            Place(1, new Vector3(13.0f, 0f, 11.0f), 0f);
+            Place(1, new Vector3(14.0f, 0f, 11.2f), 0f);
+            Place(5, new Vector3(18.5f, 0f, 12.5f), 90f);
+            // Rooftop.
+            Place(1, new Vector3(-20.0f, 2.4f, -16.0f), 0f);
+            Place(8, new Vector3(-16.0f, 2.4f, -20.0f), 0f);
+            Place(6, new Vector3(-14.0f, 2.4f, -20.0f), 0f);
+            // Corridors behind the shops and along the walls.
+            Place(9, new Vector3(-9.8f, 0f, 11.0f), 15f);
+            Place(2, new Vector3(-10.6f, 0f, 19.5f), 40f);
+            Place(10, new Vector3(10.6f, 0f, -11.0f), 0f);
+            Place(1, new Vector3(10.5f, 0f, -19.5f), 0f);
+            Place(7, new Vector3(20.5f, 0f, 0.5f), 0f);
+            Place(3, new Vector3(-20.6f, 0f, 4.0f), 20f);
+        }
+
+        private static void BakeNavMesh()
+        {
+            var go = new GameObject("NavMesh");
+            var surface = go.AddComponent<NavMeshSurface>();
+            surface.collectObjects = CollectObjects.All;
+            surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
+            surface.layerMask = (1 << ShiftLayers.Environment) | (1 << ShiftLayers.Prop);
+            surface.BuildNavMesh();
+            if (surface.navMeshData == null) throw new System.InvalidOperationException("NavMesh bake produced no data.");
+            AssetDatabase.DeleteAsset(NavMeshDataPath);
+            AssetDatabase.CreateAsset(surface.navMeshData, NavMeshDataPath);
+        }
+    }
+}

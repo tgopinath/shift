@@ -1,0 +1,14 @@
+{
+  "name": "Shift.Movement",
+  "rootNamespace": "Shift.Movement",
+  "references": ["Shift.Core","Shift.Players","Shift.SaveSystem"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
