@@ -14,6 +14,10 @@ namespace Shift.Editor
         [MenuItem("SHIFT/Build/Android Development APK")]
         public static void BuildAndroidDevApk() => BuildAndroid(development: true);
 
+        /// <summary>Non-development APK for direct download (sideloading). Signed with Unity's debug key until an upload key exists.</summary>
+        [MenuItem("SHIFT/Build/Android Release APK")]
+        public static void BuildAndroidReleaseApk() => BuildAndroid(development: false);
+
         [MenuItem("SHIFT/Build/macOS Standalone (multiplayer testing)")]
         public static void BuildMac()
         {
