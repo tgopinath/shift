@@ -139,6 +139,29 @@ namespace Shift.Tests
         }
 
         [UnityTest]
+        public IEnumerator BakedLighting_LightmapsStatics_ProbesForMovers_EventLightsStayRealtime()
+        {
+            yield return null;
+            Assert.Greater(LightmapSettings.lightmaps.Length, 0, "Scene loads with its baked lightmaps");
+            Assert.IsNotNull(LightmapSettings.lightProbes, "Light probes are baked");
+            Assert.Greater(LightmapSettings.lightProbes.count, 100);
+
+            var walls = GameObject.Find("WallsVisual").GetComponentInChildren<MeshRenderer>();
+            Assert.GreaterOrEqual(walls.lightmapIndex, 0, "Static walls read the lightmap");
+
+            // Disguise props must be lit exactly like a disguised player (light probes), or the lighting gives hiders away.
+            foreach (var prop in Object.FindObjectsByType<Shift.Disguise.DisguiseProp>(FindObjectsInactive.Exclude))
+                foreach (var r in prop.GetComponentsInChildren<MeshRenderer>())
+                    Assert.IsTrue(r.lightmapIndex < 0 || r.lightmapIndex >= 0xFFFE, $"{prop.name} uses probes, not lightmaps");
+
+            var moon = GameObject.Find("Moonlight").GetComponent<Light>();
+            Assert.AreEqual(LightmapBakeType.Mixed, moon.bakingOutput.lightmapBakeType, "Moon: realtime direct + baked bounce");
+            foreach (var l in Object.FindObjectsByType<Light>(FindObjectsInactive.Include))
+                if (l != moon)
+                    Assert.AreEqual(LightmapBakeType.Realtime, l.bakingOutput.lightmapBakeType, $"{l.name} stays realtime so events can change it");
+        }
+
+        [UnityTest]
         public IEnumerator ApplyUpTo_CatchesUpOnce()
         {
             _d.ApplyUpTo(3, 5, instantIfBehind: true);

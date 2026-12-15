@@ -16,7 +16,7 @@ UNITY="$EDITOR_DIR/Unity.app/Contents/MacOS/Unity"
 [ -x "$UNITY" ] || { echo "Unity $VERSION not found. Install it with Unity Hub (with Android Build Support)."; exit 2; }
 mkdir -p "$ROOT/Logs"
 case "${1:-test}" in
-  setup)    "$UNITY" -batchmode -quit -nographics -projectPath "$ROOT" -executeMethod Shift.Editor.ShiftProjectSetup.SetupAll -logFile "$ROOT/Logs/setup.log" ;;
+  setup)    "$UNITY" -batchmode -quit -projectPath "$ROOT" -executeMethod Shift.Editor.ShiftProjectSetup.SetupAll -logFile "$ROOT/Logs/setup.log" ;;
   test)     "$UNITY" -batchmode -nographics -projectPath "$ROOT" -runTests -testPlatform EditMode -testResults "$ROOT/Logs/tests.xml" -logFile "$ROOT/Logs/tests.log" ;;
   playtest) "$UNITY" -batchmode -projectPath "$ROOT" -runTests -testPlatform PlayMode -testResults "$ROOT/Logs/playtests.xml" -logFile "$ROOT/Logs/playtests.log" ;;
   apk)      "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget Android -executeMethod Shift.Editor.BuildScript.BuildAndroidDevApk -logFile "$ROOT/Logs/build-android.log" ;;

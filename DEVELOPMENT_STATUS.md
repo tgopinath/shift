@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-14 (v0.7.4 art polish)
+Last updated: 2026-12-15 (v0.7.5 baked lighting)
 
 | Phase | State |
 |---|---|
@@ -8,7 +8,7 @@ Last updated: 2026-12-14 (v0.7.4 art polish)
 | 2 — Single-player prototype | **Done (v0.2.0)**: verified by automated tests and rendered screenshots; not yet run on a phone |
 | 3 — Multiplayer foundation | **Done (v0.3.0)**: two-instance test passes against Photon Cloud; not yet tried on phones |
 | 4 — Complete gameplay | **Done (v0.4.0)**: full match verified by the two-instance test; not yet tried on phones |
-| 5 — Content | **Done (v0.5.0)**: map events, networked doors/shrines, 6 abilities, audio, animated character; verified by tests; Blender prop art and baked lighting deferred |
+| 5 — Content | **Done (v0.5.0)**: map events, networked doors/shrines, 6 abilities, audio, animated character; verified by tests; Blender art and baked lighting added later (v0.7.x) |
 | 6 — UI and progression | **Done (v0.6.0)**: all screens, settings, layout editor, rewards/levels/cosmetics; **local profile until PlayFab is connected** |
 | 7 — Optimisation and release | **Done as far as possible without devices or keys (v0.7.0)**: performance, diagnostics, 12-player scale test, store assets, release AAB pipeline; **needs phones, an upload key and Play Console** |
 
@@ -110,7 +110,16 @@ Hidden-information limits in Host Mode (to fix before a public competitive relea
 - **Character**: a stylized market runner modelled in **Blender from a script** (`Blender/make_character.py`: bean body, round face with eyes, cap, vendor scarf, mitten hands, shoes; about 1,300 faces), imported as FBX. `CharacterBuilder` generates **9 animation clips** from the rest pose (idle, walk, run, jump, fall, capture lunge, victory hop, defeat slump, transform pop) and an **Animator Controller** with a speed blend tree and jump/fall/action/outcome states. `CharacterAnimator` drives it from actual motion, so it works for remote players too. Each player gets a body colour from an 8-colour palette.
 - **Art pass**: festoon light strings with coloured bulbs across the street, warmer ambient light.
 
-Deferred: **baked lighting** (map events change lights at runtime, so the street lights stay realtime). Every piece of map geometry is now a Blender model; the only primitive-built objects left are the shrines' plinths, the street paving strip and the ground.
+Every piece of map geometry is now a Blender model; the only primitive-built objects left are the shrines' plinths, the street paving strip and the ground.
+
+### Baked lighting (v0.7.5)
+- The map build now bakes lighting (`ContentBuilder.BakeLighting`, about 8 s on the GPU lightmapper, CPU fallback) into one 1024² lightmap plus 582 light probes. Settings live in `Scenes/NightBazaar/NightBazaarLighting.lighting`.
+- **Baked:** bounce light, ambient occlusion (contact shadows at wall bases, under the terrace and stalls), and the glow of emissive surfaces: lantern bulbs, shop windows and the escape courtyard glow.
+- **Still realtime:** every light a map event changes (street lights, shrine glows, the gate beacon, the restricted-zone light). The moon is **Mixed (Baked Indirect)**: its direct light and shadows stay realtime, so the lighting-shift event still dims it; only its bounce is baked and doesn't dim.
+- **Lightmapped:** walls, shops, terrace, gate arch and courtyard, lantern strings, ground. **Light probes:** players, disguise props, stalls (they move) and doors. Props deliberately use probes, the same as a disguised player, so the lighting can't give a hider away (a test checks this).
+- Indirect intensity is raised (×2, lighter AO) so the overall brightness matches the old realtime ambient.
+- Draw count is unchanged (lightmaps add no draws). Render budget: 136k triangles, 383 submissions.
+- `Tools/unity.sh setup` no longer passes `-nographics`, because the GPU lightmapper needs a graphics device.
 
 ### Art polish (v0.7.4): Blender rooftop terrace, ramp and storage roof
 - `Blender/make_terrace.py` → `Art/Environment/ShiftTerrace.fbx`, modelled in map axes and placed with a 180° turn that cancels the FBX axis conversion:

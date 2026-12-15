@@ -2,6 +2,8 @@
 *.unity    text merge=unityyamlmerge eol=lf
 *.prefab   text merge=unityyamlmerge eol=lf
 *.asset    text merge=unityyamlmerge eol=lf
+# Baked lighting data is binary
+LightingData.asset filter=lfs diff=lfs merge=lfs -text
 *.mat      text eol=lf
 *.meta     text eol=lf
 *.cs       text diff=csharp eol=lf

@@ -41,6 +41,7 @@ namespace Shift.Editor
                 if (verts > 65000) mesh.indexFormat = IndexFormat.UInt32;
                 mesh.CombineMeshes(kv.Value.ToArray(), true, true);
                 mesh.RecalculateBounds();
+                if (root.isStatic) Unwrapping.GenerateSecondaryUVSet(mesh); // non-overlapping lightmap UVs
                 string path = $"{MeshDir}/{assetName}_{index++}.asset";
                 AssetDatabase.DeleteAsset(path);
                 AssetDatabase.CreateAsset(mesh, path);

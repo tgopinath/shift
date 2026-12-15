@@ -80,7 +80,7 @@ namespace Shift.Editor
             {
                 mat.EnableKeyword("_EMISSION");
                 mat.SetColor("_EmissionColor", color * emissionBoost);
-                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.BakedEmissive; // glows light nearby static surfaces in the lightmap bake
             }
             else
             {
@@ -316,8 +316,9 @@ namespace Shift.Editor
         {
             var importer = AssetImporter.GetAtPath(path) as ModelImporter;
             if (importer == null) return null;
-            if (importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.importAnimation)
+            if (importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.importAnimation || !importer.generateSecondaryUV)
             {
+                importer.generateSecondaryUV = true; // lightmap UVs for the baked lighting
                 importer.materialImportMode = ModelImporterMaterialImportMode.None;
                 importer.importAnimation = false;
                 importer.importCameras = false;
@@ -393,8 +394,9 @@ namespace Shift.Editor
         {
             var importer = AssetImporter.GetAtPath(PropsModelPath) as ModelImporter;
             if (importer == null) return false;
-            if (importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.importAnimation)
+            if (importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.importAnimation || !importer.generateSecondaryUV)
             {
+                importer.generateSecondaryUV = true; // lightmap UVs for the baked lighting
                 importer.materialImportMode = ModelImporterMaterialImportMode.None;
                 importer.importAnimation = false;
                 importer.importCameras = false;
@@ -551,6 +553,9 @@ namespace Shift.Editor
             moon.shadows = LightShadows.Soft;
             moon.shadowStrength = 0.75f;
             moon.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
+            // Mixed (Baked Indirect): direct light and shadows stay realtime, so the lighting-shift
+            // event can still dim it; only its bounce light is baked.
+            moon.lightmapBakeType = LightmapBakeType.Mixed;
 
             _env = new GameObject("Environment").transform;
             _props = new GameObject("Props").transform;
@@ -607,6 +612,8 @@ namespace Shift.Editor
             BakeNavMesh();
 
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(NightBazaarScene));
+            EditorSceneManager.SaveScene(scene, NightBazaarScene);
+            BakeLighting();
             EditorSceneManager.SaveScene(scene, NightBazaarScene);
             Debug.Log($"[SHIFT] Night Bazaar built with {_propCount} props.");
         }
@@ -1065,6 +1072,7 @@ namespace Shift.Editor
             {
                 var lights = new List<Transform>();
                 foreach (var l in lanterns.GetComponentsInChildren<Light>(true)) lights.Add(l.transform);
+                lanterns.isStatic = true; // the bulb strings are lightmapped and light the street in the bake
                 MeshMerge.Merge(lanterns, "Lanterns", ShadowCastingMode.Off, lights.ToArray());
             }
             if (_wallsVisual != null) MeshMerge.Merge(_wallsVisual.gameObject, "Walls", ShadowCastingMode.On);
@@ -1081,6 +1089,7 @@ namespace Shift.Editor
             if (gate != null)
             {
                 var bars = gate.transform.Find("GateBars (closed)");
+                gate.isStatic = true; // arch and courtyard are lightmapped; the bars move and use probes
                 MeshMerge.Merge(gate, "EscapeGate", ShadowCastingMode.On, bars, gate.transform.Find("Beacon"), gate.transform.Find("EscapeZone"));
             }
         }
@@ -1090,6 +1099,102 @@ namespace Shift.Editor
             var s = Object.FindObjectsByType<HoldStation>(FindObjectsInactive.Include);
             System.Array.Sort(s, (a, b) => string.CompareOrdinal(a.name, b.name));
             return s;
+        }
+
+        public const string LightingSettingsPath = Root + "/Scenes/NightBazaar/NightBazaarLighting.lighting";
+
+        /// <summary>
+        /// Bakes indirect light, ambient occlusion and the glow of emissive bulbs/windows into
+        /// lightmaps for static geometry, plus light probes for moving things (players, stalls,
+        /// props). Every light the map events change stays realtime; the moon is Mixed so its
+        /// direct light and shadows stay realtime too.
+        /// </summary>
+        private static void BakeLighting()
+        {
+            foreach (var l in Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (l.lightmapBakeType != LightmapBakeType.Mixed) l.lightmapBakeType = LightmapBakeType.Realtime;
+
+            int lightmapped = 0, probeLit = 0;
+            foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                var flags = GameObjectUtility.GetStaticEditorFlags(r.gameObject);
+                var mf = r.GetComponent<MeshFilter>();
+                bool hasUv2 = mf != null && mf.sharedMesh != null && mf.sharedMesh.uv2 != null && mf.sharedMesh.uv2.Length > 0;
+                if ((flags & StaticEditorFlags.ContributeGI) != 0 && hasUv2 && r.gameObject.activeInHierarchy)
+                {
+                    r.receiveGI = ReceiveGI.Lightmaps;
+                    lightmapped++;
+                }
+                else
+                {
+                    // Static parts without lightmap UVs still block and bounce light but read the probes.
+                    r.receiveGI = ReceiveGI.LightProbes;
+                    if ((flags & StaticEditorFlags.ContributeGI) == 0) r.lightProbeUsage = LightProbeUsage.BlendProbes;
+                    probeLit++;
+                }
+            }
+            BuildLightProbes();
+
+            var ls = AssetDatabase.LoadAssetAtPath<LightingSettings>(LightingSettingsPath);
+            if (ls == null)
+            {
+                ls = new LightingSettings { name = "NightBazaarLighting" };
+                AssetDatabase.CreateAsset(ls, LightingSettingsPath);
+            }
+            ls.bakedGI = true;
+            ls.realtimeGI = false;
+            ls.mixedBakeMode = MixedLightingMode.IndirectOnly;
+            ls.lightmapper = LightingSettings.Lightmapper.ProgressiveGPU; // falls back to CPU when no GPU
+            ls.lightmapResolution = 8f;
+            ls.lightmapPadding = 2;
+            ls.lightmapMaxSize = 1024;
+            ls.directionalityMode = LightmapsMode.NonDirectional; // cheaper on mobile
+            ls.lightmapCompression = LightmapCompression.NormalQuality;
+            ls.ao = true;
+            ls.aoMaxDistance = 1.2f;
+            ls.aoExponentIndirect = 0.6f;
+            ls.aoExponentDirect = 0f;
+            ls.directSampleCount = 32;
+            ls.indirectSampleCount = 256;
+            ls.environmentSampleCount = 256;
+            ls.maxBounces = 2;
+            ls.indirectScale = 2f; // keeps overall brightness level with the old realtime ambient (AO darkens corners)
+            ls.filteringMode = LightingSettings.FilterMode.Auto;
+            EditorUtility.SetDirty(ls);
+            Lightmapping.lightingSettings = ls;
+
+            Lightmapping.Clear();
+            var t0 = System.DateTime.Now;
+            if (!Lightmapping.Bake()) throw new System.InvalidOperationException("Lightmap bake failed.");
+            Debug.Log($"[SHIFT] Lighting baked in {(System.DateTime.Now - t0).TotalSeconds:F0}s: {LightmapSettings.lightmaps.Length} lightmap(s), " +
+                      $"{lightmapped} lightmapped renderers, {probeLit} probe-lit, {LightmapSettings.lightProbes?.count ?? 0} probes.");
+        }
+
+        /// <summary>A probe grid over the walkable area at standing heights, skipping points inside solid geometry.</summary>
+        private static void BuildLightProbes()
+        {
+            Physics.SyncTransforms();
+            var positions = new List<Vector3>();
+            int mask = 1 << ShiftLayers.Environment;
+            for (float x = -21f; x <= 21.01f; x += 3f)
+            for (float z = -21f; z <= 27.01f; z += 3f)
+            {
+                if (z > 22f && Mathf.Abs(x) > 3f) continue; // only the gate courtyard lies north of the wall
+                foreach (float y in new[] { 0.6f, 2.2f, 4.2f })
+                {
+                    var p = new Vector3(x, y, z);
+                    if (!Physics.CheckSphere(p, 0.2f, mask, QueryTriggerInteraction.Ignore)) positions.Add(p);
+                }
+            }
+            // Extra layer on the rooftop terrace (deck at 2.4 m).
+            for (float x = -21f; x <= -14f; x += 2.5f)
+            for (float z = -21f; z <= -14.5f; z += 2.5f)
+            {
+                var p = new Vector3(x, 3.1f, z);
+                if (!Physics.CheckSphere(p, 0.2f, mask, QueryTriggerInteraction.Ignore)) positions.Add(p);
+            }
+            var go = new GameObject("LightProbes");
+            go.AddComponent<LightProbeGroup>().probePositions = positions.ToArray();
         }
 
         private static void BakeNavMesh()
