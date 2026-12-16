@@ -1,0 +1,26 @@
+{
+  "name": "Shift.Bots",
+  "rootNamespace": "Shift.Bots",
+  "references": [
+    "Shift.Core",
+    "Shift.Match",
+    "Shift.Networking",
+    "Shift.Players",
+    "Shift.Movement",
+    "Shift.Disguise",
+    "Shift.Maps",
+    "Shift.Detection",
+    "Shift.Audio",
+    "Shift.Economy",
+    "Shift.SaveSystem"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

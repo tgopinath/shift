@@ -9,7 +9,7 @@ namespace Shift.Audio
     public static class ProceduralSfx
     {
         private const int Rate = 22050;
-        private static AudioClip _poof, _thud, _click, _chime, _error, _step, _scrape, _land, _warning, _victory, _defeat, _horn, _ambience;
+        private static AudioClip _poof, _thud, _click, _chime, _error, _step, _scrape, _land, _warning, _victory, _defeat, _horn, _ambience, _taunt, _pop;
         private static AudioSource _ui;
 
         /// <summary>Transformation: a short filtered-noise "whoomp" with a falling pitch.</summary>
@@ -52,6 +52,22 @@ namespace Shift.Audio
             float env = Mathf.Clamp01(t * 12f) * Mathf.Exp(-t * 2.2f);
             return (Mathf.Sin(2f * Mathf.PI * 196f * t) + 0.5f * Mathf.Sin(2f * Mathf.PI * 294f * t) + 0.25f * Mathf.Sin(2f * Mathf.PI * 392f * t)) * 0.4f * env;
         });
+
+        /// <summary>Taunt: a cheeky two-part slide whistle ("wheee-oo") that carries across the market.</summary>
+        public static AudioClip Taunt => _taunt ??= Make("sfx_taunt", 0.75f, (t, n, dur) =>
+        {
+            // Integrate the pitch glide so the phase stays continuous.
+            float up = 0.42f;
+            float phase = t < up
+                ? 2f * Mathf.PI * (700f * t + 900f * t * t / (2f * up))
+                : 2f * Mathf.PI * (700f * up + 450f * up + 1600f * (t - up) - 800f * (t - up) * (t - up) / (dur - up));
+            float env = Mathf.Clamp01(t * 40f) * (t < up ? 1f : Mathf.Exp(-(t - up) * 5f));
+            return (Mathf.Sin(phase) * 0.5f + 0.06f * n) * env;
+        });
+
+        /// <summary>Quick-chat message: a soft bubble pop.</summary>
+        public static AudioClip Pop => _pop ??= Make("sfx_pop", 0.12f, (t, n, dur) =>
+            Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(500f, 1100f, t / dur) * t) * 0.45f * Mathf.Exp(-t * 30f));
 
         /// <summary>Rising major arpeggio.</summary>
         public static AudioClip Victory => _victory ??= Make("sfx_victory", 1.4f, (t, n, dur) =>

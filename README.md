@@ -8,7 +8,7 @@ A 3D multiplayer prop-hunt game for Android: hiders disguise themselves as objec
 - Multiplayer: Photon Fusion 2.1, **Host Mode**. One player's device is the authority; the same code runs on a dedicated server later.
 - Target: Android 8.0+ (API 26), ARM64, IL2CPP
 
-Current state: **Phase 7 (v0.7.0)**. All seven phases are implemented and tested in the Editor and with up to 12 headless clients over Photon Cloud. What's left needs hardware or accounts: phone testing, an upload key for a signed Play build, and PlayFab/Firebase. See [Docs/RELEASE.md](Docs/RELEASE.md). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+Current state: **v0.8.0** (feature gaps: solo play against bots, taunts, quick chat, paint-to-blend, Pongal/Diwali festivals; see [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md#v080--feature-gaps)). Before that, **Phase 7 (v0.7.0)**. All seven phases are implemented and tested in the Editor and with up to 12 headless clients over Photon Cloud. What's left needs hardware or accounts: phone testing, an upload key for a signed Play build, and PlayFab/Firebase. See [Docs/RELEASE.md](Docs/RELEASE.md). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 ## Controls
 
@@ -23,7 +23,17 @@ Current state: **Phase 7 (v0.7.0)**. All seven phases are implemented and tested
 | Use (door, shrine; offline only for now) | USE (hold for shrines) | E |
 | Catch (seeker) | CATCH, aim with the crosshair | C or middle mouse |
 | Ability (Echo Scanner / Smoke Bomb) | ability button | G |
+| Taunt (hider, during the hunt: reveals you for 2.5 s, +20 XP) | TAUNT | T |
+| Paint disguise to match the ground (hider, disguised) | PAINT | P |
+| Quick chat (preset phrases and stickers, no typing) | CHAT (top-right) | — |
 | Menu | II (top-left) | Esc |
+
+## Ways to play
+
+- **Quick match / private room / join**: online through Photon Fusion (Host Mode), 2–16 players.
+- **Play solo vs bots** (Play ▸ *Play solo vs bots*): an offline match with 3, 5, 7 or 9 AI players and your choice of role. Same rules, timers, map events and rewards as online; rounds repeat until you leave.
+- **Free roam (practice)**: the map with no match, to try moving and disguising.
+- **Festivals**: from 13–17 January (Pongal) and around Diwali the market is decorated and a free festival gift (Turmeric colour, Diya halo hat) can be claimed on the home screen. Settings ▸ *Festival decorations* turns the decorations off.
 
 ## Setup
 
@@ -57,7 +67,7 @@ Close the Unity Editor before running these; batch mode can't open a project the
 Install on a phone (USB debugging on):
 
 ```bash
-~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.7.5-dev.apk
+~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.8.0-dev.apk
 ```
 
 ## Project layout
@@ -78,6 +88,7 @@ Assets/_Shift/
   Scripts/Audio        Shift.Audio       synthesised placeholder SFX
   Scripts/SaveSystem   Shift.SaveSystem  control settings
   Scripts/Economy      Shift.Economy     rewards, levels, cosmetics, profile store, progression service
+  Scripts/Bots         Shift.Bots        solo match (offline host stand-in) and bot AI
   ScriptableObjects/   balance and content config (MatchSettings, disguises, abilities, maps)
   Scenes/              Bootstrap, MainMenu, Lobby, NightBazaar, Results
   Editor/              setup + build scripts

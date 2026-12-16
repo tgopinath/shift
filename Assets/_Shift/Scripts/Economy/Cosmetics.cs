@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Shift.Core;
 using UnityEngine;
 
 namespace Shift.Economy
@@ -14,6 +15,9 @@ namespace Shift.Economy
         public int Price;   // 0 = owned from the start
         public Color Color; // body colour, or hat colour
         public int MinLevel;
+        /// <summary>Festival gift: never sold, claimed free while the festival is on (None = a shop item).</summary>
+        public Festival Festival;
+        public bool IsFestivalGift => Festival != Festival.None;
     }
 
     /// <summary>Unlockable looks. IDs are stable (stored in profiles and sent over the network).</summary>
@@ -29,10 +33,12 @@ namespace Shift.Economy
             new Cosmetic { Id = 6, Slot = CosmeticSlot.Color, Name = "Ember", Price = 120, Color = new Color(0.95f, 0.4f, 0.15f), MinLevel = 3 },
             new Cosmetic { Id = 7, Slot = CosmeticSlot.Color, Name = "Midnight", Price = 150, Color = new Color(0.2f, 0.25f, 0.55f), MinLevel = 5 },
             new Cosmetic { Id = 8, Slot = CosmeticSlot.Color, Name = "Gold", Price = 400, Color = new Color(1f, 0.82f, 0.3f), MinLevel = 10 },
+            new Cosmetic { Id = 9, Slot = CosmeticSlot.Color, Name = "Turmeric", Price = 0, Color = new Color(0.96f, 0.68f, 0.12f), Festival = Festival.Pongal },
             new Cosmetic { Id = 20, Slot = CosmeticSlot.Hat, Name = "No hat", Price = 0, Color = Color.clear },
             new Cosmetic { Id = 21, Slot = CosmeticSlot.Hat, Name = "Party cone", Price = 50, Color = new Color(1f, 0.4f, 0.6f) },
             new Cosmetic { Id = 22, Slot = CosmeticSlot.Hat, Name = "Chef hat", Price = 100, Color = new Color(0.97f, 0.97f, 0.97f), MinLevel = 2 },
             new Cosmetic { Id = 23, Slot = CosmeticSlot.Hat, Name = "Lantern crown", Price = 250, Color = new Color(1f, 0.7f, 0.25f), MinLevel = 6 },
+            new Cosmetic { Id = 24, Slot = CosmeticSlot.Hat, Name = "Diya halo", Price = 0, Color = new Color(1f, 0.62f, 0.18f), Festival = Festival.Diwali },
         };
 
         public const byte DefaultColor = 1;
@@ -41,6 +47,14 @@ namespace Shift.Economy
         public static bool TryGet(byte id, out Cosmetic c)
         {
             foreach (var x in All) if (x.Id == id) { c = x; return true; }
+            c = default;
+            return false;
+        }
+
+        /// <summary>The gift for a festival (false if it has none).</summary>
+        public static bool TryGetFestivalGift(Festival f, out Cosmetic c)
+        {
+            foreach (var x in All) if (x.Festival == f && f != Festival.None) { c = x; return true; }
             c = default;
             return false;
         }

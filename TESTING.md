@@ -2,6 +2,28 @@
 
 Last run: 2026-12-14 (Phase 7), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
 
+## v0.8.0 (2026-12-16)
+
+Run in batch mode on Unity 6000.6.12f1 **without the Photon Fusion SDK** (it isn't in this public repo or on the machine that made the change). To compile, a throwaway copy of the project got a stub of the Fusion API surface SHIFT uses (`Fusion.Unity`, not shipped, not committed). So:
+
+| Suite | Result |
+|---|---|
+| Compile (all assemblies, incl. `Shift.Networking.Fusion` and `Shift.Editor` against the stub) | **0 errors** |
+| Edit mode | **96 / 96 passed** (85 old + 11 new) |
+| Play mode (`-testCategory "!Network"`) | **30 / 30 passed** (live Photon check excluded) |
+| Two-instance and scale tests | **Not run** (need the real Fusion SDK) |
+| `Tools/unity.sh apkrel` | **Not run**: the build needs the Photon SDK, so no v0.8.0 APK or release |
+
+New edit-mode tests (`V08EditModeTests`): Pongal and Diwali windows (edges, unknown years), festival override and the decorations toggle, festival gifts (free, once, never sold, synced IDs), taunt rules and capped taunt rewards, paint rules and colour packing, tint applied and washed off, quick-chat list (unique IDs, short, no ID 0), solo role rules match the online ones, spawn spacing, decoration meshes low-poly and facing out.
+
+New play-mode tests (`SoloMatchTests`):
+- **Solo match with 5 bots** in the real Night Bazaar: 6 players → 2 seekers; role preference honoured; seeker bots stay frozen while hiders hide, then go hunting; bot hiders find a prop and disguise; taunt is refused during hiding, works in the hunt, scores and cools down; paint samples the ground and has a cooldown; quick chat delivers preset IDs and ignores unknown ones; the round reaches results with an outcome and a reward, and the next round starts with everyone back.
+- **Free roam** still has no match and no bots.
+- **Festival decorations** (Diwali and Pongal): built, ≤ 8 draws, < 6k triangles, no colliders or shadows; screenshots in `Logs/shots/festival_*.png`.
+- The render-budget test is unchanged (136k triangles, 383 submissions; decorations are off on test dates).
+
+Not verified: anything on a phone (touch layout of the new TAUNT / PAINT / CHAT buttons, bot performance on low-end devices, frame rate with festival decorations), and taunt / paint / chat over a real Photon session.
+
 ## Automated
 
 | Suite | Result | Command |

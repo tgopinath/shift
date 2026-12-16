@@ -65,6 +65,12 @@ namespace Shift.Maps
         public bool StallsMoving => _stallMove != null;
         public IReadOnlyList<Door> Doors => doors;
         public IReadOnlyList<HoldStation> Shrines => shrines;
+        public IReadOnlyList<Transform> Stalls => movableStalls;
+        /// <summary>
+        /// When true something else (the solo match) decides when events fire, so the director stops
+        /// cycling them by itself offline.
+        /// </summary>
+        public bool ExternallyDriven { get; set; }
 
         /// <summary>Raised when an event starts playing (index, kind) on this peer.</summary>
         public event Action<int, MapEventKind> EventStarted;
@@ -105,7 +111,7 @@ namespace Shift.Maps
 
         private void Update()
         {
-            if (SessionMode.IsOnline) return;
+            if (SessionMode.IsOnline || ExternallyDriven) return;
             if (Time.timeSinceLevelLoad >= _offlineNext)
             {
                 _offlineNext += offlineIntervalSeconds;

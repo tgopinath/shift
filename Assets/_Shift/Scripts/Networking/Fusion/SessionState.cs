@@ -185,7 +185,7 @@ namespace Shift.Networking.Fusion
                 var perf = new Shift.Economy.MatchPerformance
                 {
                     Team = p.Team, Won = won, Captured = p.Captured, Escaped = p.Escaped,
-                    Captures = p.Captures, Objectives = p.ObjectivesThisMatch,
+                    Captures = p.Captures, Objectives = p.ObjectivesThisMatch, Taunts = p.TauntsThisMatch,
                 };
                 var reward = Shift.Economy.RewardRules.For(perf);
                 p.HostSendReward(matchId, perf, reward);

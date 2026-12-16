@@ -25,6 +25,7 @@ flowchart LR
   Dis[Shift.Disguise] --> Move
   Maps[Shift.Maps] --> Players
   UI --> Dis
+  Bots[Shift.Bots] --> Dis & Maps & Net
   TestsE[Tests.EditMode] --> Core & Match & Net
   TestsP[Tests.PlayMode] --> UI
   Fusion[(Photon Fusion 2.1<br/>milestone 1.2)] -.-> Net
@@ -210,6 +211,24 @@ sequenceDiagram
 ```
 
 `IProgressionService` is local today (`LocalProgressionService`, `IsTrustedBackend = false`). A PlayFab implementation will register in its place: the host's match result goes to a CloudScript function that validates and grants, so clients can't award themselves anything.
+
+## Solo match and player actions (v0.8)
+
+```mermaid
+flowchart LR
+  HUD[GameHud] -- online --> Svc[Services: IMatchView + IMatchActions<br/>FusionNetworkService]
+  HUD -- offline --> LM[LocalMatch.View / Actions]
+  LM --> Solo[SoloMatch<br/>Shift.Bots]
+  Solo --> Rules[MatchPhaseMachine · WinEvaluator · TeamAllocator<br/>MapEventSchedule · CaptureRules · EchoScan · RewardRules]
+  Svc --> Host[SessionState / NetworkPlayer on the host]
+  Host --> Rules
+  Solo --> Bots[BotBrain × N<br/>IPlayerInputSource → PlayerRoot]
+```
+
+- `IMatchActions` (Shift.Networking) is what the HUD asks for beyond movement: taunt, paint, quick chat. Online, `FusionNetworkService` turns each call into an RPC to the host (`RPC_RequestTaunt`, `RPC_RequestPaint`, `RPC_Chat`); the host checks it with the shared `TauntRules` / `PaintRules` / `QuickChat` and replicates the result (an all-peers RPC for the taunt effect and chat line, a networked `PaintRgb` for paint). Offline, `SoloMatch` applies the same rules directly.
+- `SoloMatch` is created at runtime by `SoloBootstrap` when the menu set `SessionMode.SoloBots > 0`, so map scenes need no changes. It registers through `LocalMatch` rather than `Services`, because `FusionNetworkService` keeps its online registrations for the whole app session.
+- Bots are clones of the scene's offline player with a `BotBrain` input source and a `BotLook` (yaw 0, world-space movement). They never bypass the player systems: disguising, movement speeds and placement checks are the same code a person uses. Only decisions the online host makes (catching, scanning, taunts, paint) go through `SoloMatch`.
+- Festival decorations (`SeasonalDecor`) and the menu theme read `SeasonalTheme.Current`; each device decides from its own date (cosmetic only).
 
 ## Shared vs Host mode
 Host Mode was chosen (2026-12-14) because Photon documents Shared → Server as a near-rewrite, and Shared Mode gives every client authority over its own player, which breaks hidden-identity and anti-cheat goals. Host Mode code runs unchanged as `GameMode.Server` on a dedicated server. In the MVP, if the host disconnects the match ends and players return to the menu.

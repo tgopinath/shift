@@ -59,8 +59,19 @@ namespace Shift.UI
         private float _nextLobbyRefresh;
         private LobbyPhase _lastPhase;
         private readonly List<LobbyPlayer> _lobbyPlayers = new List<LobbyPlayer>();
+        private TouchButton _tauntButton, _paintButton;
+        private Image _tauntCooldown, _paintCooldown;
+        private IMatchActions _actions;
+        private bool _chatBound;
+        private GameObject _chatPanel, _chatButton;
+        private Text _chatFeed;
+        private readonly List<KeyValuePair<string, float>> _chatLines = new List<KeyValuePair<string, float>>();
+        private bool _chatDirty;
 
         public bool SelectorOpen => _selector != null && _selector.activeSelf;
+        public bool ChatOpen => _chatPanel != null && _chatPanel.activeSelf;
+        /// <summary>Quick-chat lines currently shown (tests).</summary>
+        public int ChatLinesShown => _chatLines.Count;
         public bool MenuOpen => _menu != null && _menu.activeSelf;
         public TouchInputSource Input => _input;
 
@@ -121,6 +132,7 @@ namespace Shift.UI
         private void OnDestroy()
         {
             if (player != null) player.Feedback -= ShowToast;
+            if (_actions != null && _chatBound) _actions.ChatReceived -= OnChat;
             LayoutDraggable.Editing = false;
             FrameRateGovernor.Lowered -= OnGraphicsLowered;
             Screen.sleepTimeout = SleepTimeout.SystemSetting;
@@ -183,8 +195,15 @@ namespace Shift.UI
             _input.capture = _captureButton;
             _abilityButton.gameObject.SetActive(false);
             _captureButton.gameObject.SetActive(false);
+            // Hider extras: taunt (reveals you briefly for points) and paint-to-blend.
+            _tauntButton = UiFactory.ActionButton("Taunt", safe, br, new Vector2(-700, 420), 120, "TAUNT", out var tauntLabel, out _tauntCooldown);
+            tauntLabel.fontSize = 24;
+            _paintButton = UiFactory.ActionButton("Paint", safe, br, new Vector2(-820, 190), 130, "PAINT", out var paintLabel, out _paintCooldown);
+            paintLabel.fontSize = 26;
+            _tauntButton.gameObject.SetActive(false);
+            _paintButton.gameObject.SetActive(false);
             _jumpGo = _input.jump.gameObject;
-            foreach (var b in new[] { _input.jump, _disguiseButton, _interactButton, _rotateL, _rotateR, _abilityButton, _captureButton })
+            foreach (var b in new[] { _input.jump, _disguiseButton, _interactButton, _rotateL, _rotateR, _abilityButton, _captureButton, _tauntButton, _paintButton })
             {
                 b.gameObject.AddComponent<LayoutDraggable>();
                 if (ControlLayout.TryGet(b.name, out var saved)) ((RectTransform)b.transform).anchoredPosition = saved;
@@ -215,6 +234,7 @@ namespace Shift.UI
             _fps.gameObject.SetActive(Debug.isDebugBuild);
 
             BuildMatchHud(canvasGo.transform, safe);
+            BuildChat(safe);
             _menu = BuildMenu(safe).gameObject;
             _menu.SetActive(false);
         }
@@ -313,6 +333,15 @@ namespace Shift.UI
             if (kb != null && kb.fKey.wasPressedThisFrame && !MenuOpen) OnDisguisePressed();
 
             if (_disguiseButton.ConsumePress() && !MenuOpen) OnDisguisePressed();
+            BindMatchServices();
+            if (_tauntButton.ConsumePress() && !MenuOpen) _actions?.Taunt();
+            if (_paintButton.ConsumePress() && !MenuOpen) _actions?.Paint();
+            if (kb != null && !MenuOpen && _actions != null)
+            {
+                if (kb.tKey.wasPressedThisFrame && _actions.CanTaunt) _actions.Taunt();
+                if (kb.pKey.wasPressedThisFrame && _actions.CanPaint) _actions.Paint();
+            }
+            UpdateChat();
 
             if (_toast.text.Length > 0 && Time.unscaledTime > _toastUntil) _toast.text = string.Empty;
 
@@ -394,6 +423,7 @@ namespace Shift.UI
             { "Jump", new Vector2(-190, 190) }, { "Disguise", new Vector2(-430, 150) }, { "Interact", new Vector2(-200, 440) },
             { "RotateLeft", new Vector2(-560, 330) }, { "RotateRight", new Vector2(-400, 350) },
             { "Ability", new Vector2(-640, 170) }, { "Capture", new Vector2(-430, 150) },
+            { "Taunt", new Vector2(-700, 420) }, { "Paint", new Vector2(-820, 190) },
         };
 
         private static Vector2 DefaultPosition(RectTransform c) => Defaults.TryGetValue(c.name, out var p) ? p : c.anchoredPosition;
@@ -534,7 +564,14 @@ namespace Shift.UI
 
         private void SetMatchControls(Team team, bool active, MatchPhase phase)
         {
+            if (LayoutEditing) return; // every control stays visible while it's being placed
             bool seeker = team == Team.Seeker;
+            bool taunt = active && _actions != null && _actions.CanTaunt;
+            bool paint = active && _actions != null && _actions.CanPaint;
+            _tauntButton.gameObject.SetActive(taunt);
+            _paintButton.gameObject.SetActive(paint);
+            if (taunt) _tauntCooldown.fillAmount = 1f - _actions.TauntReady01;
+            if (paint) _paintCooldown.fillAmount = 1f - _actions.PaintReady01;
             bool hider = team == Team.Hider || team == Team.None;
             _disguiseButton.gameObject.SetActive(active ? hider : team == Team.None);
             _captureButton.gameObject.SetActive(active && seeker && phase != MatchPhase.Hiding);
@@ -549,7 +586,8 @@ namespace Shift.UI
             _resultsTitle.text = MatchText.Outcome(_match.Outcome);
             _resultsTitle.color = _match.Outcome == MatchOutcome.HidersWin ? new Color(0.5f, 0.9f, 0.7f) : UiTheme.Orange;
             string reward = string.IsNullOrEmpty(_match.LastRewardText) ? "" : $"\n<color=#FFB547>{_match.LastRewardText}</color>";
-            _resultsReason.text = MatchText.Reason(_match.Reason) + reward + $"\n<size=26>Back to the lobby in {Mathf.CeilToInt(_match.SecondsLeft)} s</size>";
+            string next = SessionMode.IsOnline ? "Back to the lobby in" : "Next round in";
+            _resultsReason.text = MatchText.Reason(_match.Reason) + reward + $"\n<size=26>{next} {Mathf.CeilToInt(_match.SecondsLeft)} s</size>";
             _resultsReason.supportRichText = true;
             _match.GetResults(_resultRows);
             var sb = new System.Text.StringBuilder();
@@ -560,6 +598,109 @@ namespace Shift.UI
                 sb.Append(r.IsLocal ? "<b>" : "").Append(r.Name).Append(r.IsLocal ? " (you)</b>" : "").Append("   ").Append(team).Append("   ").Append(fate).Append('\n');
             }
             _resultsList.text = sb.ToString();
+        }
+
+        // ---------- quick chat ----------
+
+        /// <summary>Finds the match view and actions: the solo match offline, the network services online.</summary>
+        private void BindMatchServices()
+        {
+            if (!SessionMode.IsOnline)
+            {
+                if (_match == null && LocalMatch.View != null) _match = LocalMatch.View;
+                if (_actions == null && LocalMatch.Actions != null) _actions = LocalMatch.Actions;
+            }
+            else if (_actions == null) Services.TryGet(out _actions);
+            if (_actions != null && !_chatBound)
+            {
+                _actions.ChatReceived += OnChat;
+                _chatBound = true;
+            }
+        }
+
+        private void BuildChat(Transform safe)
+        {
+            var corner = Vector2.one;
+            var btn = UiFactory.Rect("ChatButton", safe, corner, corner, new Vector2(0.5f, 0.5f), new Vector2(-90, -140), new Vector2(120, 100));
+            var img = UiFactory.Image(btn, UiTheme.ButtonIdle, UiSprites.Rounded);
+            var b = btn.gameObject.AddComponent<Button>();
+            b.targetGraphic = img;
+            b.onClick.AddListener(() => SetChat(!ChatOpen));
+            UiFactory.Label(btn, "CHAT", 30, UiTheme.Text);
+            _chatButton = btn.gameObject;
+            _chatButton.SetActive(false);
+
+            var panel = UiFactory.Rect("ChatPanel", safe, corner, corner, corner, new Vector2(-30, -200), new Vector2(780, 600));
+            UiFactory.Image(panel, UiTheme.NavyPanel, UiSprites.Rounded);
+            var title = UiFactory.Rect("Title", panel, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -14), new Vector2(740, 56));
+            UiFactory.Label(title, "Quick chat", 38, UiTheme.Amber);
+            int phrase = 0, sticker = 0;
+            foreach (var e in QuickChat.All)
+            {
+                byte id = e.Id;
+                if (!e.IsSticker)
+                {
+                    int col = phrase % 2, row = phrase / 2;
+                    var pb = UiFactory.MenuButton("Say" + id, panel, new Vector2(-185 + col * 370, 190 - row * 72), new Vector2(355, 64), e.Text, () => Say(id), UiTheme.Purple);
+                    pb.GetComponentInChildren<Text>().fontSize = 26;
+                    phrase++;
+                }
+                else
+                {
+                    var sb = UiFactory.MenuButton("Sticker" + id, panel, new Vector2(-312 + sticker * 125, -222), new Vector2(112, 92), e.Text, () => Say(id), e.Color);
+                    sb.GetComponentInChildren<Text>().fontSize = 34;
+                    sticker++;
+                }
+            }
+            _chatPanel = panel.gameObject;
+            _chatPanel.SetActive(false);
+
+            var feed = UiFactory.Rect("ChatFeed", safe, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(40, 170), new Vector2(760, 250));
+            _chatFeed = UiFactory.Label(feed, "", 30, UiTheme.Text, TextAnchor.LowerLeft, FontStyle.Normal);
+            _chatFeed.supportRichText = true;
+            _chatFeed.raycastTarget = false; // never block the look area
+            _chatFeed.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.75f);
+        }
+
+        public void SetChat(bool open)
+        {
+            if (_chatPanel == null) return;
+            _chatPanel.SetActive(open);
+            if (open) SetSelector(false);
+        }
+
+        private void Say(byte id)
+        {
+            _actions?.SendChat(id);
+            SetChat(false);
+        }
+
+        private void OnChat(ChatLine line)
+        {
+            if (!QuickChat.TryGet(line.MessageId, out var e)) return;
+            string who = line.SenderTeam == Team.Seeker ? "#FF7A3D" : line.SenderTeam == Team.Hider ? "#7FE3B0" : "#C9C2E8";
+            string name = (line.IsLocal ? "You" : line.Sender) ?? "?";
+            string body = e.IsSticker
+                ? $"<size=40><b><color=#{ColorUtility.ToHtmlStringRGB(e.Color)}>{e.Text}</color></b></size>"
+                : e.Text;
+            _chatLines.Add(new KeyValuePair<string, float>($"<color={who}><b>{name}</b></color>  {body}", Time.unscaledTime + 7f));
+            while (_chatLines.Count > 4) _chatLines.RemoveAt(0);
+            _chatDirty = true;
+            ProceduralSfx.Play2D(ProceduralSfx.Pop, 0.5f);
+        }
+
+        private void UpdateChat()
+        {
+            bool available = _actions != null && (SessionMode.IsOnline || (_match != null && _match.InMatch));
+            if (_chatButton.activeSelf != available) _chatButton.SetActive(available && !LayoutEditing);
+            if (!available && ChatOpen) SetChat(false);
+            for (int i = _chatLines.Count - 1; i >= 0; i--)
+                if (Time.unscaledTime > _chatLines[i].Value) { _chatLines.RemoveAt(i); _chatDirty = true; }
+            if (!_chatDirty) return;
+            _chatDirty = false;
+            var sb = new System.Text.StringBuilder();
+            foreach (var l in _chatLines) sb.Append(l.Key).Append('\n');
+            _chatFeed.text = sb.ToString();
         }
 
         // ---------- online lobby ----------

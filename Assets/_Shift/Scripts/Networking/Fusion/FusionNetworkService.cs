@@ -17,7 +17,7 @@ namespace Shift.Networking.Fusion
     /// in Host mode: the host's device is the state authority; the same code runs as a dedicated
     /// server later (GameMode.Server). Created once at startup and kept across scenes.
     /// </summary>
-    public sealed class FusionNetworkService : MonoBehaviour, INetworkService, ILobbyService, IMatchView, INetworkRunnerCallbacks
+    public sealed class FusionNetworkService : MonoBehaviour, INetworkService, ILobbyService, IMatchView, IMatchActions, INetworkRunnerCallbacks
     {
         public static FusionNetworkService Instance { get; private set; }
 
@@ -55,6 +55,8 @@ namespace Shift.Networking.Fusion
             Services.Register<INetworkService>(this);
             Services.Register<ILobbyService>(this);
             Services.Register<IMatchView>(this);
+            Services.Register<IMatchActions>(this);
+            NetworkPlayer.ChatShown += OnChatShown;
             if (HasArg("-shiftFastMatch"))
             {
                 // Short phases for automated tests: 4 s hide, 25 s hunt, 12 s escape, 4 s results.
@@ -72,6 +74,7 @@ namespace Shift.Networking.Fusion
         private void OnDestroy()
         {
             NetworkPlayer.LocalSpawned -= OnLocalPlayerSpawned;
+            NetworkPlayer.ChatShown -= OnChatShown;
             if (Instance == this) Instance = null;
         }
 
@@ -317,6 +320,56 @@ namespace Shift.Networking.Fusion
         {
             if (!IsHost || SessionState.Instance == null) return;
             SessionState.Instance.HostReturnToLobby(NetworkPlayer.All);
+        }
+
+        // ---------------- IMatchActions ----------------
+
+        public event Action<ChatLine> ChatReceived;
+
+        public bool CanTaunt
+        {
+            get
+            {
+                var p = LocalPlayer();
+                return p != null && SessionState.Instance != null && TauntRules.CanTaunt(p.Team, SessionState.Instance.Match, p.IsOut);
+            }
+        }
+
+        public float TauntReady01 => Readiness(p => p.TauntReadyTick, () => TauntRules.CooldownSeconds);
+
+        public void Taunt()
+        {
+            var p = LocalPlayer();
+            if (p != null && CanTaunt) p.RPC_RequestTaunt((byte)UnityEngine.Random.Range(0, TauntRules.EmoteCount));
+        }
+
+        public bool CanPaint
+        {
+            get
+            {
+                var p = LocalPlayer();
+                return p != null && SessionState.Instance != null && PaintRules.CanPaint(p.Team, SessionState.Instance.Match, p.IsOut, p.DisguiseId != 0);
+            }
+        }
+
+        public float PaintReady01 => Readiness(p => p.PaintReadyTick, () => PaintRules.CooldownSeconds);
+
+        public void Paint()
+        {
+            var p = LocalPlayer();
+            if (p != null && CanPaint) p.RPC_RequestPaint();
+        }
+
+        public void SendChat(byte messageId)
+        {
+            var p = LocalPlayer();
+            if (p != null && QuickChat.IsValid(messageId)) p.RPC_Chat(messageId);
+        }
+
+        private void OnChatShown(NetworkPlayer p, byte messageId)
+        {
+            if (p == null) return;
+            ChatReceived?.Invoke(new ChatLine { Sender = p.DisplayName.ToString(), MessageId = messageId, SenderTeam = p.Team, IsLocal = p.IsLocal });
         }
 
         // ---------------- IMatchView ----------------

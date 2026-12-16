@@ -19,6 +19,7 @@ namespace Shift.Economy
         public int Survivals;
         public int Escapes;
         public int ObjectivesCompleted;
+        public int Taunts;
         public List<byte> Owned = new List<byte> { CosmeticCatalog.DefaultColor, 2, CosmeticCatalog.DefaultHat };
         public byte EquippedColor = CosmeticCatalog.DefaultColor;
         public byte EquippedHat = CosmeticCatalog.DefaultHat;
@@ -42,22 +43,32 @@ namespace Shift.Economy
             if (perf.Team == Shift.Match.Team.Hider && !perf.Captured) Survivals++;
             if (perf.Escaped) Escapes++;
             ObjectivesCompleted += Math.Max(0, perf.Objectives);
+            Taunts += Math.Max(0, perf.Taunts);
             Coins += Math.Max(0, reward.Coins);
             TotalXp += Math.Max(0, reward.Xp);
             return Levels.AddXp(ref Level, ref XpIntoLevel, reward.Xp);
         }
 
-        public enum BuyResult { Ok, AlreadyOwned, NotEnoughCoins, LevelTooLow, Unknown }
+        public enum BuyResult { Ok, AlreadyOwned, NotEnoughCoins, LevelTooLow, Unknown, FestivalGift }
 
         public BuyResult Buy(byte id)
         {
             if (!CosmeticCatalog.TryGet(id, out var c)) return BuyResult.Unknown;
             if (Owns(id)) return BuyResult.AlreadyOwned;
+            if (c.IsFestivalGift) return BuyResult.FestivalGift;
             if (Level < c.MinLevel) return BuyResult.LevelTooLow;
             if (Coins < c.Price) return BuyResult.NotEnoughCoins;
             Coins -= c.Price;
             Owned.Add(id);
             return BuyResult.Ok;
+        }
+
+        /// <summary>Adds the festival's gift if it isn't owned yet. The caller checks the festival is on today.</summary>
+        public bool ClaimFestivalGift(Shift.Core.Festival festival)
+        {
+            if (!CosmeticCatalog.TryGetFestivalGift(festival, out var c) || Owns(c.Id)) return false;
+            Owned.Add(c.Id);
+            return true;
         }
 
         public bool Equip(byte id)

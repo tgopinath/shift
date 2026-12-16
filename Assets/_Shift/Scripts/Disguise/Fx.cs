@@ -2,9 +2,9 @@ using System.Collections;
 using Shift.Audio;
 using UnityEngine;
 
-namespace Shift.Networking.Fusion
+namespace Shift.Disguise
 {
-    /// <summary>Small runtime-built effects for abilities (no prefab art until Phase 5).</summary>
+    /// <summary>Small runtime-built effects for abilities, shared by online play and the solo match.</summary>
     public static class Fx
     {
         private static FxRunner _runner;

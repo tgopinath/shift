@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-15 (v0.7.5 baked lighting)
+Last updated: 2026-12-16 (v0.8.0 feature gaps)
 
 | Phase | State |
 |---|---|
@@ -11,6 +11,60 @@ Last updated: 2026-12-15 (v0.7.5 baked lighting)
 | 5 — Content | **Done (v0.5.0)**: map events, networked doors/shrines, 6 abilities, audio, animated character; verified by tests; Blender art and baked lighting added later (v0.7.x) |
 | 6 — UI and progression | **Done (v0.6.0)**: all screens, settings, layout editor, rewards/levels/cosmetics; **local profile until PlayFab is connected** |
 | 7 — Optimisation and release | **Done as far as possible without devices or keys (v0.7.0)**: performance, diagnostics, 12-player scale test, store assets, release AAB pipeline; **needs phones, an upload key and Play Console** |
+
+## v0.8.0 — feature gaps
+
+A Play Store comparison with Hide Online: Prop Hunt, Hide 'N Seek! and Chameleon listed features SHIFT lacked. Status after this version:
+
+| Feature | Before | Now | Notes |
+|---|---|---|---|
+| Match with strangers | P | **P** | Quick match exists; still an early build, never tested between phones |
+| Play solo offline | P | **Y** | Full offline match against AI hiders and seekers |
+| Taunt the hunters | N | **Y** | Online (host-checked) and solo |
+| Chat and stickers | N | **Y** | Quick chat: 10 preset phrases + 6 stickers, online and solo |
+| Paint yourself to blend in | N | **Y** | Online (host-checked) and solo |
+| Holiday events and gifts | N | **Y** | Pongal and Diwali decorations, theme and a free gift |
+| Skins and cosmetics | P | **P** | 14 cosmetics now, still saved on the phone only: no backend exists yet (PlayFab not connected), so no cloud save |
+| Many maps | N | **N** | Only the Night Bazaar. A second layout could be put together from the existing Blender kit, but building one means running the scene generator and light/NavMesh bakes, which need the Photon SDK (the Editor assembly depends on it) that isn't on this machine, plus map selection for online play. Not done |
+| Build shelters and push others | N | **N** | Different genre, left out on purpose |
+
+### Solo play against bots (`Shift.Bots`)
+- **Play ▸ Play solo vs bots**, with 3/5/7/9 bots and a role choice (random / hider / seeker). *Free roam* keeps the old practice mode.
+- `SoloMatch` stands in for the host on one device: it runs the shared `MatchPhaseMachine`, `WinEvaluator`, `TeamAllocator` (same seeker bands), `MapEventSchedule`, capture reach and line rules, suspicion cues, Echo Scan and `RewardRules`, and implements the HUD's `IMatchView` and `IMatchActions` and the map's `IMapAuthority` (doors, shrines with objective credit). Rounds repeat (results → next round), and the player is rewarded each round.
+- Offline abilities: seekers have the **Echo Scanner**, hiders a **Speed Boost**.
+- `RoleInputFilter` applies the online role rules to the player's input (seekers frozen while hiders hide, only hiders disguise, only seekers catch).
+- **Bots** are clones of the scene's player driven by `BotBrain`, an `IPlayerInputSource`, so they use the same `PlayerMotor`/`DisguiseController` as people. They walk the baked NavMesh (`NavMesh.CalculatePath`, recomputed only on a new goal or when stuck; they press USE on doors when stuck).
+  - Hiders run to a market prop, disguise as the same prop next to it (falling back to other disguises if there's no room), sometimes paint, sometimes taunt when seekers are far, slide away if a seeker gets very close, and most break for the gate when it opens.
+  - Seekers patrol likely hiding spots, chase anyone they see moving or in human form, follow taunts and scan pings, grab at still props next to them (more likely if the hider was recently suspicious, less if painted), and sometimes grab a real prop by mistake. During the escape phase half of them guard the gate.
+  - Thinking runs five times a second, staggered. Performance on phones isn't measured yet.
+- The map scenes are unchanged: the solo match, bots and festival decorations are created at runtime.
+
+### Taunts
+- A **TAUNT** button for hiders during the hunt and escape (key T): a slide whistle heard up to 32 m, sparks and a bouncing emote ("Catch me!", "Over here!"…) above the hider for 2.5 s. 20 s cooldown.
+- **+20 XP and +2 coins per taunt, for up to 5 taunts a match** (`RewardRules`, `TauntRules`). Online the host checks role, phase and cooldown, counts taunts (host-only, like objectives) and marks the hider suspicious for scanners. Solo, seeker bots hear it and investigate.
+
+### Quick chat and stickers
+- **CHAT** button (top-right) opens 10 preset phrases and 6 stickers (GG, LOL, WOW, ?!, <3, ZZZ). Messages show for 7 s in a feed on the left (last 4).
+- Only a message **ID** is sent (`QuickChat`); there's no text field anywhere, so nothing needs moderating. The host checks the ID and rate-limits each player (one message per 1.5 s) before relaying it to everyone. Solo, bots sometimes answer ("Good luck!", "GG").
+
+### Paint-to-blend
+- A **PAINT** button for disguised hiders (key P): the prop takes the colour of the surface under it (80% blend), 12 s cooldown. Changing disguise or turning back washes it off.
+- `DisguisePaint` reads the surface's material colour (its albedo, so the prop is lit like everything else): the smallest visual whose top is at the hit height, else the collider's own renderer. One raycast and a list scan per paint; no textures read, nothing rendered.
+- Online the host samples and stores the colour in a networked int (`PaintRgb`); every peer tints the worn prop with a `MaterialPropertyBlock`. Like the disguise ID, the paint is visible to everyone.
+
+### Festivals (Pongal, Diwali)
+- `SeasonalCalendar`: Pongal 13–17 January; Diwali from a date table (2025–2032), three days before to two after the main day. `-shiftFestival=diwali|pongal` forces one.
+- **Decorations** (`SeasonalDecor`), added at runtime on any map: Diwali has diyas round the shrines, at the spawn and along the gate approach, a rangoli and a marigold garland over the gate; Pongal has kolams, Pongal pots with turmeric leaves and sugarcane at the gate. Low-poly lathed meshes in the market's flat-colour style, merged to one mesh per colour (≤ 7 draws, < 6k triangles), no colliders, no shadows.
+- **Theme**: a festival banner on the home screen and a warmer menu glow. Settings ▸ *Festival decorations* turns decorations and theme off.
+- **Gift**: claim it free on the home screen while the festival is on: **Turmeric** body colour (Pongal) or **Diya halo** hat (Diwali). Gifts can't be bought; they show in the inventory as festival gifts. They sync to other players like any cosmetic.
+
+### Other changes
+- `Fx` moved from the Fusion assembly to `Shift.Disguise` so the solo match can use the same effects.
+- `MapEventDirector.ExternallyDriven`: the solo match fires events on the match schedule instead of the free-roam demo timer.
+- Version 0.8.0 (code 13).
+
+### Not verified
+- Nothing in v0.8.0 has run on a phone. Bot, taunt, chat and paint networking were compile-checked only (see TESTING.md): the Photon Fusion SDK isn't in this repo or on the machine that made this change, so the Fusion assembly was built against an API stub, and the two-instance and scale tests weren't run. No APK was built for the same reason.
 
 ## Phase 1
 

@@ -31,6 +31,7 @@ namespace Shift.Disguise
         private TickCooldown _cooldown;
         private ParticleSystem _puff;
         private Coroutine _pop;
+        private Color? _tint;
 
         public int Order => 200;
         public DisguiseCatalog Catalog => catalog;
@@ -48,6 +49,11 @@ namespace Shift.Disguise
         /// <summary>Off during network resimulation so failures aren't announced twice.</summary>
         public bool FeedbackEnabled { get; set; } = true;
         public int CooldownReadyTick => _cooldown.ReadyTick;
+        /// <summary>Particle material shared with other runtime effects (taunt sparks).</summary>
+        public Material PuffMaterial => puffMaterial;
+        /// <summary>Paint-to-blend colour on the worn prop, or null.</summary>
+        public Color? Tint => _tint;
+        public bool IsPainted => _tint.HasValue;
 
         public event Action<byte> Changed;
         public event Action<PlacementResult> Failed;
@@ -165,6 +171,7 @@ namespace Shift.Disguise
             LastChangeTick = Tick;
             if (!PresentationDriven)
             {
+                SetTint(null); // a new disguise starts unpainted
                 PlayEffect();
                 ControlSettings.Buzz();
             }
@@ -243,9 +250,21 @@ namespace Shift.Disguise
                 _visuals[def.id] = vis;
             }
             vis.SetActive(true);
+            DisguisePaint.ApplyTint(vis, _tint, PaintStrength);
             if (_pop != null) StopCoroutine(_pop);
             _pop = StartCoroutine(Pop(vis.transform));
         }
+
+        /// <summary>Paints the worn prop (null removes the paint). Kept across visual swaps until changed.</summary>
+        public void SetTint(Color? tint)
+        {
+            _tint = tint;
+            if (CurrentId != 0 && _visuals.TryGetValue(CurrentId, out var vis) && vis != null)
+                DisguisePaint.ApplyTint(vis, _tint, PaintStrength);
+        }
+
+        /// <summary>How strongly paint replaces the prop's colours (Match.PaintRules.Strength).</summary>
+        public const float PaintStrength = 0.8f;
 
         /// <summary>Worn visuals must not collide with the wearer or be copyable themselves.</summary>
         private static void StripForWearing(GameObject vis)

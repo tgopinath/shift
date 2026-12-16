@@ -260,6 +260,8 @@ namespace Shift.UI
             UiFactory.MenuButton("Play", s, new Vector2(-420, -70), new Vector2(620, 150), "PLAY", () => Show(Screen.Play), UiTheme.Orange)
                 .GetComponentInChildren<Text>().fontSize = 64;
 
+            BuildFestivalBanner(s);
+
             string[] labels = { "Character", "Inventory", "Leaderboard", "Profile", "Settings" };
             Screen[] targets = { Screen.Character, Screen.Inventory, Screen.Leaderboard, Screen.Profile, Screen.Settings };
             for (int i = 0; i < labels.Length; i++)
@@ -269,8 +271,59 @@ namespace Shift.UI
             }
         }
 
+        private GameObject _festivalBanner;
+        private Text _festivalText;
+        private Button _festivalClaim;
+        private Image _glow;
+
+        /// <summary>Shown on the home screen while Pongal or Diwali is on: greeting and the free festival gift.</summary>
+        private void BuildFestivalBanner(Transform home)
+        {
+            var rt = At(home, "Festival", new Vector2(-420, -205), new Vector2(760, 96));
+            UiFactory.Image(rt, new Color(0.45f, 0.18f, 0.32f, 0.92f), UiSprites.Rounded);
+            _festivalText = Body(rt, "Text", "", new Vector2(-120, 0), new Vector2(500, 86), 30, TextAnchor.MiddleLeft, UiTheme.Amber);
+            _festivalClaim = UiFactory.MenuButton("Claim", rt, new Vector2(250, 0), new Vector2(220, 76), "Claim gift", ClaimGift, UiTheme.Orange);
+            _festivalClaim.GetComponentInChildren<Text>().fontSize = 28;
+            _festivalBanner = rt.gameObject;
+        }
+
+        private void ClaimGift()
+        {
+            var f = SeasonalTheme.Today;
+            if (_progress != null && _progress.ClaimFestivalGift() && CosmeticCatalog.TryGetFestivalGift(f, out var c))
+                Toast($"{SeasonalCalendar.Greeting(f)} {c.Name} is yours and equipped.");
+            else Toast("Already claimed. See you next festival!");
+            RefreshHome();
+        }
+
+        private void RefreshFestival()
+        {
+            var today = SeasonalTheme.Today;
+            var p = _progress?.Profile;
+            bool on = today != Festival.None && _festivalBanner != null;
+            if (_festivalBanner != null) _festivalBanner.SetActive(on);
+            if (_glow == null && _root != null)
+            {
+                var g = _root.Find("Glow");
+                if (g != null) _glow = g.GetComponent<Image>();
+            }
+            if (_glow != null)
+            {
+                var theme = SeasonalTheme.Current;
+                _glow.color = theme == Festival.Diwali ? new Color(0.85f, 0.45f, 0.12f, 0.35f)
+                    : theme == Festival.Pongal ? new Color(0.35f, 0.6f, 0.2f, 0.35f)
+                    : new Color(0.23f, 0.16f, 0.42f, 0.35f);
+            }
+            if (!on || p == null) return;
+            CosmeticCatalog.TryGetFestivalGift(today, out var gift);
+            bool owned = p.Owns(gift.Id);
+            _festivalText.text = $"<b>{SeasonalCalendar.Greeting(today)}</b>\n<size=24>{(owned ? $"You have the {gift.Name}. Market decorated!" : $"Free festival gift: {gift.Name}")}</size>";
+            _festivalClaim.gameObject.SetActive(!owned);
+        }
+
         private void RefreshHome()
         {
+            RefreshFestival();
             var p = _progress?.Profile;
             if (p == null) return;
             _homeName.text = p.DisplayName;
@@ -293,10 +346,44 @@ namespace Shift.UI
                 () => Show(Screen.CreateRoom));
             PlayCard(s, new Vector2(480, 90), "Join a room", "Got a code from a friend? Enter it here.", "Enter code", UiTheme.PurpleLight,
                 () => Show(Screen.JoinRoom));
-            UiFactory.MenuButton("Practice", s, new Vector2(0, -300), new Vector2(620, 110), "Practice offline", PlayOffline, UiTheme.Purple);
+            // Offline: a full match against bots, or free roam to practise moving and disguising.
+            Button bots = null, role = null;
+            bots = UiFactory.MenuButton("SoloBots", s, new Vector2(-330, -190), new Vector2(400, 70), "", () =>
+            {
+                _soloBots = _soloBots >= 9 ? 3 : _soloBots + 2;
+                bots.GetComponentInChildren<Text>().text = BotsLabel();
+            }, UiTheme.PurpleLight);
+            bots.GetComponentInChildren<Text>().text = BotsLabel();
+            bots.GetComponentInChildren<Text>().fontSize = 28;
+            role = UiFactory.MenuButton("SoloRole", s, new Vector2(110, -190), new Vector2(400, 70), "", () =>
+            {
+                _soloRole = (_soloRole + 1) % 3;
+                role.GetComponentInChildren<Text>().text = RoleLabel();
+            }, UiTheme.PurpleLight);
+            role.GetComponentInChildren<Text>().text = RoleLabel();
+            role.GetComponentInChildren<Text>().fontSize = 28;
+            UiFactory.MenuButton("Solo", s, new Vector2(-330, -300), new Vector2(620, 110), "Play solo vs bots", PlaySolo, UiTheme.Orange);
+            UiFactory.MenuButton("Practice", s, new Vector2(330, -300), new Vector2(620, 110), "Free roam (practice)", PlayOffline, UiTheme.Purple);
         }
 
-        public void PlayOffline() => SceneManager.LoadScene(offlineScene);
+        private int _soloBots = 5, _soloRole;
+        private string BotsLabel() => $"Bots: {_soloBots}  >";
+        private string RoleLabel() => "Your role: " + (_soloRole == 1 ? "Hider" : _soloRole == 2 ? "Seeker" : "Random") + "  >";
+
+        /// <summary>Free roam: the map with no match, no bots.</summary>
+        public void PlayOffline()
+        {
+            SessionMode.SoloBots = 0;
+            SceneManager.LoadScene(offlineScene);
+        }
+
+        /// <summary>A full offline match against AI hiders and seekers.</summary>
+        public void PlaySolo()
+        {
+            SessionMode.SoloBots = _soloBots;
+            SessionMode.SoloRole = _soloRole;
+            SceneManager.LoadScene(offlineScene);
+        }
 
         private void PlayCard(Transform parent, Vector2 pos, string title, string text, string action, Color color, UnityEngine.Events.UnityAction onClick)
         {
@@ -442,7 +529,8 @@ namespace Shift.UI
             {
                 byte id = c.Id;
                 bool owned = p.Owns(id);
-                var rt = UiFactory.Rect("C" + id, _colorRow, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2((i % 4) * 190, -(i / 4) * 95), new Vector2(170, 80));
+                if (c.IsFestivalGift && !owned) continue;
+                var rt = UiFactory.Rect("C" + id, _colorRow, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2((i % 5) * 152, -(i / 5) * 95), new Vector2(140, 80));
                 var img = UiFactory.Image(rt, owned ? c.Color : new Color(c.Color.r * 0.5f, c.Color.g * 0.5f, c.Color.b * 0.5f, 1f), UiSprites.Rounded);
                 var b = rt.gameObject.AddComponent<Button>();
                 b.targetGraphic = img;
@@ -455,13 +543,14 @@ namespace Shift.UI
             {
                 byte id = h.Id;
                 bool owned = p.Owns(id);
-                var b = UiFactory.MenuButton("H" + id, _hatRow, Vector2.zero, new Vector2(180, 100), (p.EquippedHat == id ? "> " : "") + h.Name,
+                if (h.IsFestivalGift && !owned) continue;
+                var b = UiFactory.MenuButton("H" + id, _hatRow, Vector2.zero, new Vector2(144, 100), (p.EquippedHat == id ? "> " : "") + h.Name,
                     () => { if (_progress.Equip(id)) Toast("Equipped"); else Toast("Buy it in the Inventory first."); },
                     owned ? UiTheme.PurpleLight : new Color(0.25f, 0.22f, 0.35f));
                 var rt = (RectTransform)b.transform;
                 rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 0.5f);
-                rt.anchoredPosition = new Vector2(i * 190, 0);
-                b.GetComponentInChildren<Text>().fontSize = 24;
+                rt.anchoredPosition = new Vector2(i * 152, 0);
+                b.GetComponentInChildren<Text>().fontSize = 22;
                 i++;
             }
         }
@@ -475,7 +564,7 @@ namespace Shift.UI
             BackButton(s);
             Title(s, "Inventory");
             _shopCoins = Body(s, "Coins", "", new Vector2(0, 330), new Vector2(800, 60), 40, TextAnchor.MiddleCenter, UiTheme.Amber);
-            _shopGrid = At(s, "Grid", new Vector2(0, -60), new Vector2(1560, 640));
+            _shopGrid = At(s, "Grid", new Vector2(0, -60), new Vector2(1544, 640));
         }
 
         private void RefreshInventory()
@@ -489,26 +578,33 @@ namespace Shift.UI
             {
                 byte id = c.Id;
                 bool owned = p.Owns(id), equipped = p.EquippedColor == id || p.EquippedHat == id, locked = p.Level < c.MinLevel;
+                bool gift = c.IsFestivalGift && !owned;
                 var card = UiFactory.Rect("Item" + id, _shopGrid, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2((i % 6) * 262, -(i / 6) * 320), new Vector2(246, 300));
+                    new Vector2((i % 7) * 222, -(i / 7) * 320), new Vector2(210, 300));
                 UiFactory.Image(card, UiTheme.NavyPanel, UiSprites.Rounded);
                 var sw = UiFactory.Rect("Swatch", card, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -20), new Vector2(120, 120));
                 UiFactory.Image(sw, c.Slot == CosmeticSlot.Hat && c.Color.a == 0f ? new Color(1f, 1f, 1f, 0.1f) : c.Color, c.Slot == CosmeticSlot.Color ? UiSprites.Circle : UiSprites.Rounded, false);
                 var name = UiFactory.Rect("Name", card, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -150), new Vector2(230, 44));
                 UiFactory.Label(name, c.Name, 28, UiTheme.Text);
-                string label = equipped ? "Equipped" : owned ? "Equip" : locked ? $"Level {c.MinLevel}" : $"{c.Price} coins";
-                var b = UiFactory.MenuButton("Act", card, Vector2.zero, new Vector2(210, 74), label, () =>
+                string label = equipped ? "Equipped" : owned ? "Equip" : gift ? SeasonalCalendar.Name(c.Festival) + " gift" : locked ? $"Level {c.MinLevel}" : $"{c.Price} coins";
+                var b = UiFactory.MenuButton("Act", card, Vector2.zero, new Vector2(190, 74), label, () =>
                 {
                     if (owned) { _progress.Equip(id); return; }
+                    if (gift)
+                    {
+                        if (SeasonalTheme.Today == c.Festival && _progress.ClaimFestivalGift()) Toast($"{c.Name} is yours!");
+                        else Toast($"A free gift during {SeasonalCalendar.Name(c.Festival)}. Come back then!");
+                        return;
+                    }
                     var r = _progress.Buy(id);
                     Toast(r == PlayerProfile.BuyResult.Ok ? $"Bought {c.Name}!" : r == PlayerProfile.BuyResult.NotEnoughCoins ? "Not enough coins yet. Play a match!"
                         : r == PlayerProfile.BuyResult.LevelTooLow ? $"Reach level {c.MinLevel} to unlock it." : "Can't buy that.");
-                }, equipped ? new Color(0.25f, 0.5f, 0.4f) : owned ? UiTheme.PurpleLight : locked ? new Color(0.3f, 0.28f, 0.4f) : UiTheme.Orange);
+                }, equipped ? new Color(0.25f, 0.5f, 0.4f) : owned ? UiTheme.PurpleLight : gift ? new Color(0.55f, 0.25f, 0.4f) : locked ? new Color(0.3f, 0.28f, 0.4f) : UiTheme.Orange);
                 var brt = (RectTransform)b.transform;
                 brt.anchorMin = brt.anchorMax = new Vector2(0.5f, 0f);
                 brt.anchoredPosition = new Vector2(0, 50);
                 b.interactable = !equipped;
-                b.GetComponentInChildren<Text>().fontSize = 28;
+                b.GetComponentInChildren<Text>().fontSize = 26;
                 i++;
             }
         }
@@ -612,7 +708,9 @@ namespace Shift.UI
                 LocalProfile.DisplayName = LocalProfile.Sanitize(_settingsName.text);
                 Toast("Name saved");
             }, UiTheme.Orange);
-            Body(right, "Version", $"SHIFT v{Application.version}   ·   {Application.platform}", new Vector2(0, -260), new Vector2(680, 50), 26, TextAnchor.MiddleCenter, UiTheme.TextDim);
+            Toggle(right, "Festival", new Vector2(0, -170), () => "Festival decorations: " + (SeasonalTheme.Enabled ? "On" : "Off"),
+                () => SeasonalTheme.Enabled = !SeasonalTheme.Enabled);
+            Body(right, "Version", $"SHIFT v{Application.version}   ·   {Application.platform}", new Vector2(0, -270), new Vector2(680, 50), 26, TextAnchor.MiddleCenter, UiTheme.TextDim);
         }
 
         private void Toggle(Transform parent, string name, Vector2 pos, Func<string> label, Action flip)

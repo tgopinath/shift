@@ -69,6 +69,7 @@ namespace Shift.Players
         }
 
         public void SetInputSource(IPlayerInputSource source) => _input = source;
+        public IPlayerInputSource InputSource => _input;
         public void SetLook(IPlayerLook look) => _look = look;
         public void SetClock(ISimulationClock clock) => Clock = clock ?? throw new ArgumentNullException(nameof(clock));
 

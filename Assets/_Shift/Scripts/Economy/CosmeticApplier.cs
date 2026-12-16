@@ -78,6 +78,16 @@ namespace Shift.Economy
                         Part(PrimitiveType.Sphere, new Vector3(Mathf.Cos(a) * 0.17f, 0.13f, Mathf.Sin(a) * 0.17f), Vector3.one * 0.08f, c.Color);
                     }
                     break;
+                case 24: // Diya halo (Diwali gift): a ring of little clay lamps, each with a flame
+                    Part(PrimitiveType.Cylinder, new Vector3(0f, 0.04f, 0f), new Vector3(0.42f, 0.02f, 0.42f), new Color(0.98f, 0.55f, 0.15f));
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float a = i / 6f * Mathf.PI * 2f;
+                        var at = new Vector3(Mathf.Cos(a) * 0.2f, 0.08f, Mathf.Sin(a) * 0.2f);
+                        Part(PrimitiveType.Sphere, at, new Vector3(0.09f, 0.045f, 0.09f), new Color(0.62f, 0.28f, 0.14f));
+                        Part(PrimitiveType.Sphere, at + new Vector3(0f, 0.055f, 0f), new Vector3(0.035f, 0.07f, 0.035f), new Color(1f, 0.85f, 0.35f));
+                    }
+                    break;
             }
             return root;
         }

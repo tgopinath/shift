@@ -106,6 +106,8 @@ namespace Shift.Economy
         PlayerProfile.BuyResult Buy(byte cosmeticId);
         bool Equip(byte cosmeticId);
         void Rename(string name);
+        /// <summary>Gives today's festival gift (once). False if no festival is on or it's already owned.</summary>
+        bool ClaimFestivalGift();
         bool IsTrustedBackend { get; }
     }
 
@@ -142,6 +144,15 @@ namespace Shift.Economy
             bool ok = Profile.Equip(id);
             if (ok) Commit();
             return ok;
+        }
+
+        public bool ClaimFestivalGift()
+        {
+            var f = Shift.Core.SeasonalTheme.Today;
+            if (f == Shift.Core.Festival.None || !Profile.ClaimFestivalGift(f)) return false;
+            if (CosmeticCatalog.TryGetFestivalGift(f, out var c)) Profile.Equip(c.Id);
+            Commit();
+            return true;
         }
 
         public void Rename(string name)

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Fusion;
+using Shift.Disguise;
 using UnityEngine;
 
 namespace Shift.Networking.Fusion

@@ -44,9 +44,17 @@ namespace Shift.Networking.Fusion
         [Networked] public int BoostUntilTick { get; set; }
         [Networked] public byte ColorId { get; set; }
         [Networked] public byte HatId { get; set; }
+        [Networked] public int TauntReadyTick { get; set; }
+        [Networked] public int PaintReadyTick { get; set; }
+        /// <summary>Paint-to-blend colour on the worn prop (PaintRules.Pack), 0 = none.</summary>
+        [Networked] public int PaintRgb { get; set; }
 
         /// <summary>Host-only tally of shrines this player lit this match (reward input, not replicated).</summary>
         public int ObjectivesThisMatch { get; set; }
+        /// <summary>Host-only tally of taunts this match (reward input, not replicated).</summary>
+        public int TauntsThisMatch { get; set; }
+        private float _lastChatTime = -100f; // host-only rate limit
+        private int _renderedPaint = -1;
 
         // Simulation state (rolled back during prediction)
         [Networked] private ushort PrevButtons { get; set; }
@@ -176,6 +184,8 @@ namespace Shift.Networking.Fusion
             PrevButtons = (ushort)pi.Buttons;
 
             LastInputYaw = pi.Yaw;
+            // Paint belongs to one disguise: changing or dropping the disguise washes it off.
+            if (Object.HasStateAuthority && PaintRgb != 0 && (DisguiseId == 0 || DisguiseId != disguiseBefore)) PaintRgb = 0;
             if (Object.HasStateAuthority && Runner.IsForward && inMatch)
                 HostMatchActions(session, phase, pi, edges, disguiseBefore != DisguiseId);
         }
@@ -418,6 +428,10 @@ namespace Shift.Networking.Fusion
             FrozenUntilTick = 0;
             BoostUntilTick = 0;
             ObjectivesThisMatch = 0;
+            TauntsThisMatch = 0;
+            TauntReadyTick = 0;
+            PaintReadyTick = 0;
+            PaintRgb = 0;
             DisguiseId = 0;
             DisguiseReadyTick = 0;
             HostTeleport(position, rotation);
@@ -469,11 +483,21 @@ namespace Shift.Networking.Fusion
             }
             if (outNow) return;
 
-            if (_renderedDisguise == DisguiseId) return;
-            bool firstFrame = _renderedDisguise < 0;
-            if (!Object.HasStateAuthority && !Object.HasInputAuthority) _disguise.SetState(DisguiseId, DisguiseReadyTick);
-            _disguise.ApplyPresentation(DisguiseId, playEffect: !firstFrame, localPlayer: Object.HasInputAuthority);
-            _renderedDisguise = DisguiseId;
+            if (_renderedDisguise != DisguiseId)
+            {
+                bool firstFrame = _renderedDisguise < 0;
+                if (!Object.HasStateAuthority && !Object.HasInputAuthority) _disguise.SetState(DisguiseId, DisguiseReadyTick);
+                _disguise.ApplyPresentation(DisguiseId, playEffect: !firstFrame, localPlayer: Object.HasInputAuthority);
+                _renderedDisguise = DisguiseId;
+                _renderedPaint = -1;
+            }
+
+            int paint = DisguiseId == 0 ? 0 : PaintRgb;
+            if (paint != _renderedPaint)
+            {
+                _disguise.SetTint(PaintRules.TryUnpack(paint, out var r, out var g, out var b) ? DisguisePaint.Unpack(r, g, b) : (Color?)null);
+                _renderedPaint = paint;
+            }
         }
 
         // ---------------- RPCs ----------------
@@ -545,6 +569,67 @@ namespace Shift.Networking.Fusion
         public int LastRewardLevelUps { get; private set; }
         /// <summary>Rewards this (local) player has received; used by tests.</summary>
         public int RewardsReceived { get; private set; }
+
+        // ---------------- taunt, paint, quick chat ----------------
+
+        /// <summary>Asks the host to taunt. The host checks role, phase and cooldown, then everyone sees and hears it.</summary>
+        [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+        public void RPC_RequestTaunt(byte emote)
+        {
+            var session = SessionState.Instance;
+            int tick = Runner.Tick;
+            if (session == null || !TauntRules.CanTaunt(Team, session.Match, IsOut) || tick < TauntReadyTick) return;
+            TauntReadyTick = tick + Ticks.FromSeconds(TauntRules.CooldownSeconds, Runner.TickRate);
+            TauntsThisMatch++;
+            session.Suspicion.Report(PlayerId, SuspicionCue.Interacted, tick); // scanners pick it up too
+            RPC_TauntShow((byte)(emote % TauntRules.EmoteCount), transform.position, TauntsThisMatch);
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_TauntShow(byte emote, Vector3 at, int count)
+        {
+            var content = Resources.Load<NetworkContent>(NetworkContent.ResourcePath);
+            TauntEffect.Play(at, TauntRules.Emote(emote), TauntRules.RevealSeconds, TauntRules.SoundRange, content != null ? content.fxMaterial : null);
+            if (Object.HasInputAuthority)
+                _root.Say(count <= TauntRules.MaxRewardedPerMatch ? $"Taunt! +{Shift.Economy.RewardRules.TauntXp} XP" : "Taunt! (no more points this match)");
+            TauntsSeen++;
+        }
+
+        /// <summary>Taunts this peer has seen played (tests).</summary>
+        public static int TauntsSeen { get; private set; }
+
+        /// <summary>Asks the host to paint this player's disguise with the colour of the ground under them.</summary>
+        [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+        public void RPC_RequestPaint()
+        {
+            var session = SessionState.Instance;
+            int tick = Runner.Tick;
+            if (session == null || !PaintRules.CanPaint(Team, session.Match, IsOut, DisguiseId != 0) || tick < PaintReadyTick) return;
+            if (!DisguisePaint.TrySample(transform.position, out var color)) return;
+            DisguisePaint.Pack(color, out var r, out var g, out var b);
+            PaintRgb = PaintRules.Pack(r, g, b);
+            PaintReadyTick = tick + Ticks.FromSeconds(PaintRules.CooldownSeconds, Runner.TickRate);
+        }
+
+        /// <summary>Quick chat: only a preset ID travels, never text. The host checks it and the rate, then relays it.</summary>
+        [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+        public void RPC_Chat(byte messageId)
+        {
+            if (!QuickChat.IsValid(messageId)) return;
+            float now = Time.unscaledTime;
+            if (now - _lastChatTime < QuickChat.MinIntervalSeconds) return;
+            _lastChatTime = now;
+            RPC_ChatShow(messageId);
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_ChatShow(byte messageId)
+        {
+            if (QuickChat.IsValid(messageId)) ChatShown?.Invoke(this, messageId);
+        }
+
+        /// <summary>Raised on every peer for each relayed quick-chat message (sender, message ID).</summary>
+        public static event System.Action<NetworkPlayer, byte> ChatShown;
 
         [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
         public void RPC_SetLoadout(Team team, AbilityKind kind)

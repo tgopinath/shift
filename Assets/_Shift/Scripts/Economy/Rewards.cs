@@ -13,6 +13,8 @@ namespace Shift.Economy
         public bool Escaped;
         public int Captures;
         public int Objectives;
+        /// <summary>Taunts this hider played (only the first few earn points).</summary>
+        public int Taunts;
     }
 
     [Serializable]
@@ -23,7 +25,7 @@ namespace Shift.Economy
         public override string ToString() => $"+{Xp} XP, +{Coins} coins";
     }
 
-    /// <summary>Reward rules (brief §13): XP for taking part, more for surviving, bonus for objectives; coins for finishing.</summary>
+    /// <summary>Reward rules (brief §13): XP for taking part, more for surviving, bonus for objectives and taunts; coins for finishing.</summary>
     public static class RewardRules
     {
         public const int ParticipationXp = 50;
@@ -32,11 +34,13 @@ namespace Shift.Economy
         public const int CaptureXp = 60;
         public const int ObjectiveXp = 40;
         public const int WinXp = 75;
+        public const int TauntXp = 20;
 
         public const int CompletionCoins = 10;
         public const int CaptureCoins = 5;
         public const int EscapeCoins = 10;
         public const int WinCoins = 15;
+        public const int TauntCoins = 2;
 
         public static Reward For(in MatchPerformance p)
         {
@@ -46,6 +50,9 @@ namespace Shift.Economy
                 if (!p.Captured) xp += SurvivalXp;
                 if (p.Escaped) { xp += EscapeXp; coins += EscapeCoins; }
                 xp += ObjectiveXp * Math.Max(0, p.Objectives);
+                int taunts = Math.Min(Math.Max(0, p.Taunts), TauntRules.MaxRewardedPerMatch);
+                xp += TauntXp * taunts;
+                coins += TauntCoins * taunts;
             }
             else if (p.Team == Team.Seeker)
             {
