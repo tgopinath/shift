@@ -2,13 +2,13 @@
 
 *Hide. Disguise. Move. Survive.*
 
-A 3D multiplayer prop-hunt game for Android: hiders disguise themselves as objects in a night market that rearranges itself every minute, and seekers hunt them down.
+A 3D multiplayer prop-hunt game for Android: hiders disguise themselves as objects on maps that rearrange themselves every minute (a night market, a temple courtyard, a railway station, a beach boardwalk and a school yard), and seekers hunt them down.
 
 - Engine: Unity **6000.6.12f1**, URP, C#
 - Multiplayer: Photon Fusion 2.1, **Host Mode**. One player's device is the authority; the same code runs on a dedicated server later.
 - Target: Android 8.0+ (API 26), ARM64, IL2CPP
 
-Current state: **v0.8.0** (feature gaps: solo play against bots, taunts, quick chat, paint-to-blend, Pongal/Diwali festivals; see [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md#v080--feature-gaps)). Before that, **Phase 7 (v0.7.0)**. All seven phases are implemented and tested in the Editor and with up to 12 headless clients over Photon Cloud. What's left needs hardware or accounts: phone testing, an upload key for a signed Play build, and PlayFab/Firebase. See [Docs/RELEASE.md](Docs/RELEASE.md). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+Current state: **v0.9.0** (five maps with a map picker, lobby map votes and rotation; see [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md#v090--more-maps)). Before that, **v0.8.0** (feature gaps: solo play against bots, taunts, quick chat, paint-to-blend, Pongal/Diwali festivals; see [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md#v080--feature-gaps)). Before that, **Phase 7 (v0.7.0)**. All seven phases are implemented and tested in the Editor and with up to 12 headless clients over Photon Cloud. What's left needs hardware or accounts: phone testing, an upload key for a signed Play build, and PlayFab/Firebase. See [Docs/RELEASE.md](Docs/RELEASE.md). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 ## Controls
 
@@ -28,6 +28,18 @@ Current state: **v0.8.0** (feature gaps: solo play against bots, taunts, quick c
 | Quick chat (preset phrases and stickers, no typing) | CHAT (top-right) | — |
 | Menu | II (top-left) | Esc |
 
+## Maps
+
+| Map | Setting | Features |
+|---|---|---|
+| Night Bazaar | Lantern-lit night market | Stall street, shops, storage room (door), rooftop terrace |
+| Temple Courtyard | Dusk, sandstone | Pillared hall, cloisters, stepped tank, lamp store (door), gopuram terrace |
+| Railway Station | Night, two platforms | Parked train with a gap, ticket office (door), footbridge over the line, waiting shelter |
+| Beach Boardwalk | Sunset | Beach huts, upturned boats, snack carts, changing rooms (door), lifeguard tower |
+| School Yard | Evening | Classroom blocks, library and canteen, staff room (door), stage, climbing frame and slide, bike shed |
+
+Every map has the same match rules: escape gate on the north wall, three shrines, a door, movable cover for the map events and 39–44 copyable props. **Play ▸ Map** picks the map for solo play, free roam and rooms you host. Online, everyone can vote for the next map in the lobby; the host's Start moves the room to the winner, and after each match the votes (or, in public quick-match rooms, the rotation) pick the next map.
+
 ## Ways to play
 
 - **Quick match / private room / join**: online through Photon Fusion (Host Mode), 2–16 players.
@@ -46,6 +58,7 @@ Current state: **v0.8.0** (feature gaps: solo play against bots, taunts, quick c
    - Set **FixedRegion** to `in` (or your nearest region) to skip region pinging on networks that block UDP.
    - `Assets/Photon/` is git-ignored; never commit it.
 5. Menu **SHIFT ▸ Setup Project** re-applies player settings and regenerates layers, the 10 disguise props, the player prefab, the Bootstrap scene and the Night Bazaar greybox (with NavMesh). Generated assets are overwritten in place.
+6. Menu **SHIFT ▸ Build Maps** (or `Tools/unity.sh maps`) rebuilds the four newer maps (scene, NavMesh, baked lighting, menu thumbnail). They are committed, so this is only needed after changing `Assets/_Shift/Editor/MapBuilder.cs`.
 
 ## Command line
 
@@ -55,6 +68,7 @@ Tools/unity.sh test      # edit-mode tests   -> Logs/tests.xml
 Tools/unity.sh playtest  # play-mode tests   -> Logs/playtests.xml
 Tools/unity.sh apk       # Builds/Android/SHIFT-<version>-dev.apk
 Tools/unity.sh shots     # map review renders -> Logs/shots/*.png
+Tools/unity.sh maps      # rebuild the newer maps (+ thumbnails); `maps TempleCourtyard` for one, `maps thumbs` for thumbnails only
 Tools/net-test.sh        # build a Mac player, run host + client through Photon, check both (≈10 min with build; add --no-build to reuse)
 Tools/scale-test.sh 12   # host + 11 bot clients play a full match
 Tools/unity.sh storeart  # app icon + feature graphic
@@ -67,7 +81,7 @@ Close the Unity Editor before running these; batch mode can't open a project the
 Install on a phone (USB debugging on):
 
 ```bash
-~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.8.0-dev.apk
+~/Library/Android/sdk/platform-tools/adb install -r Builds/Android/SHIFT-0.9.0-dev.apk
 ```
 
 ## Project layout

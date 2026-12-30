@@ -1,6 +1,34 @@
 # Testing
 
-Last run: 2026-12-14 (Phase 7), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
+Last run: 2026-12-30 (v0.9.0, see below); before that 2026-12-14 (Phase 7), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
+
+## v0.9.0 — more maps (2026-12-30)
+
+Batch mode on Unity 6000.6.12f1, again **without the Photon Fusion SDK**: a compile-only stub of the Fusion API sat in the git-ignored `Assets/Photon/` folder (not committed, not shipped).
+
+| Suite | Result |
+|---|---|
+| Compile (all assemblies, incl. `Shift.Networking.Fusion` and `Shift.Editor` against the stub) | **0 errors** |
+| Edit mode (`Tools/unity.sh test`) | **104 / 104 passed** (96 old + 8 new `MapCatalogTests`) |
+| Play mode (`-testCategory "!Network"`) | **77 / 77 passed** (30 old + 47 new `MapTests`) |
+| Two-instance and scale tests | **Not run** (need the real Fusion SDK) |
+
+New edit-mode tests (`MapCatalogTests`): five maps with unique, stable, non-zero IDs (ID 1 stays the Night Bazaar); every map's scene exists, is in build settings and has a thumbnail; build order (Bootstrap 0, Night Bazaar 1, then catalog order); rotation visits every map and wraps; votes: most votes win, a single vote beats rotation, no votes → rotate (public) or stay (private), ties go to the next map in rotation, junk IDs ignored; the picked map persists and falls back.
+
+New play-mode tests (`MapTests`), each run on **all five maps** (Night Bazaar included):
+- **Structure**: spawn, gate, map events, 3 shrines, ≥ 1 door, ≥ 6 movable units, ≥ 30 props, one offline player, camera, HUD, baked NavMesh.
+- **Spawns**: all 16 spawn slots in bounds, on the NavMesh at ground height, clear of walls/props, connected to the map; online and solo spawn grids agree.
+- **Reachability**: spawn → escape zone, → each shrine (standing spot within 2.2 m), → **every hiding spot** (all 208 props across the maps) by NavMesh path.
+- **Out of bounds**: every prop inside the walls and resting on a surface; shrines and movable units in bounds; no NavMesh vertex outside the walls; 31 rays from the middle all stop at the boundary.
+- **Sight lines**: the spawn sees 21–45 % of hiding spots (limit 60 %); the best reachable vantage point sees 55–64 % (limit 75 %); every spot is visible from somewhere within 8 m (no unfindable spots). This test caught an over-open School Yard (62 % from the spawn) — a library and canteen were added mid-yard.
+- **Map events**: all four events at once leave the spawn clear, the gate reachable, moved cover in bounds and off the shrines; reset restores the layout.
+- **Bots**: a full solo round with 7 bots on every map — hider bots leave the spawn and ≥ 60 % disguise before the hunt, seeker bots patrol (> 4 m in 10 s), nobody leaves the bounds, the round reaches results.
+- **Render budget** (worst view, before batching; budget 150k tris / 400 submissions): Night Bazaar 135.7k / 383, Temple Courtyard 68.0k / 311, Railway Station 51.5k / 272, Beach Boardwalk 67.6k / 310, School Yard 57.2k / 305. ≤ 16 point lights per map, none with shadows.
+- **Screenshots** (`Logs/shots`, checked by eye): every map with the HUD at 640 × 360 (phone) and 1024 × 768 (4:3 tablet), landscape (the game is landscape-only); the map picker, Play and Create-room screens at 640 × 360, 1024 × 768 and 2400 × 1080 (20:9); the lobby's map-vote panel (stand-in services) at the same three sizes.
+
+Found and fixed on the way: the Night Bazaar's storage room was unreachable for bots (doorway narrower than the agent clearance; now a NavMesh link, also used on every new map); scan-ring and ping effects threw if the scene changed mid-effect.
+
+Not verified: anything on a phone (frame rate on low-end devices, touch on the vote panel), and votes / moving the room over a real Photon session.
 
 ## v0.8.0 (2026-12-16)
 

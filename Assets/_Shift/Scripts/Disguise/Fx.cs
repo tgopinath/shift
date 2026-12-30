@@ -82,6 +82,7 @@ namespace Shift.Disguise
             const float dur = 0.9f;
             for (float t = 0f; t < dur; t += Time.deltaTime)
             {
+                if (lr == null) yield break; // the scene changed (map change, leaving) mid-effect
                 float k = t / dur;
                 float r = Mathf.Lerp(0.5f, radius, 1f - (1f - k) * (1f - k));
                 var c = new Color(0.55f, 0.85f, 1f, 1f - k);
@@ -93,7 +94,7 @@ namespace Shift.Disguise
                 }
                 yield return null;
             }
-            Object.Destroy(go);
+            if (go != null) Object.Destroy(go);
         }
 
         private static IEnumerator Marker(Vector3 position, float seconds, Material mat)
@@ -107,6 +108,7 @@ namespace Shift.Disguise
             go.transform.position = position + Vector3.up * 0.6f;
             for (float t = 0f; t < seconds; t += Time.deltaTime)
             {
+                if (go == null) yield break; // the scene changed mid-effect
                 float pulse = 0.6f + 0.25f * Mathf.Sin(t * 10f);
                 go.transform.localScale = Vector3.one * pulse;
                 float fade = Mathf.Clamp01((seconds - t) / 0.6f);
@@ -114,7 +116,7 @@ namespace Shift.Disguise
                 rend.SetPropertyBlock(mpb);
                 yield return null;
             }
-            Object.Destroy(go);
+            if (go != null) Object.Destroy(go);
         }
 
         private sealed class FxRunner : MonoBehaviour { }

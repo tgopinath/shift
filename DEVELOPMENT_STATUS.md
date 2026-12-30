@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-16 (v0.8.0 feature gaps)
+Last updated: 2026-12-30 (v0.9.0 more maps)
 
 | Phase | State |
 |---|---|
@@ -11,6 +11,30 @@ Last updated: 2026-12-16 (v0.8.0 feature gaps)
 | 5 — Content | **Done (v0.5.0)**: map events, networked doors/shrines, 6 abilities, audio, animated character; verified by tests; Blender art and baked lighting added later (v0.7.x) |
 | 6 — UI and progression | **Done (v0.6.0)**: all screens, settings, layout editor, rewards/levels/cosmetics; **local profile until PlayFab is connected** |
 | 7 — Optimisation and release | **Done as far as possible without devices or keys (v0.7.0)**: performance, diagnostics, 12-player scale test, store assets, release AAB pipeline; **needs phones, an upload key and Play Console** |
+
+## v0.9.0 — more maps
+
+The Play Store comparison row "Many maps" (Hide Online, Chameleon) is now **Y**.
+
+| Map | Theme | Layout highlights | Props | Lights (point) |
+|---|---|---|---|---|
+| Night Bazaar (unchanged) | Night market | Stall street, shops, storage room, rooftop terrace | 44 | 4 + shrines |
+| Temple Courtyard | Dusk, sandstone | Pillared hall on the gate path, east/west cloisters, stepped tank, lamp store (door), gopuram terrace | 44 | 6 + shrines + room |
+| Railway Station | Night, platforms | Parked two-carriage train with a 3 m gap, ticket office (door), 3.2 m footbridge over the line, waiting shelter, station shops | 39 | 6 + shrines + room |
+| Beach Boardwalk | Sunset | Six beach huts with lanes behind, upturned boats, umbrellas, snack carts on the boardwalk, changing rooms (door), 3 m lifeguard tower | 39 | 5 + shrines + room |
+| School Yard | Evening | Two classroom blocks, a library and canteen mid-yard (added after the sight-line test found the yard too open), staff room (door), stage, climbing frame with slide, bike shed, court, tree planters | 42 | 5 + shrines + room |
+
+- **Built from one kit** (`Editor/MapBuilder.cs`, SHIFT ▸ Build Maps / `Tools/unity.sh maps`): same rules as the Night Bazaar, so match code, bots and festival decorations work unchanged: gate on the north wall, spawn in the south facing north, three shrines, a door, 8 movable cover units for the "moving stalls" event (they slide along the map's own axis), four restricted-zone centres, dimmable lights. Baked NavMesh, baked lighting (512 px lightmaps) and light probes, merged meshes (one per material per group). No people images anywhere: everything is geometry.
+- **Map picker**: Play ▸ *Map: … >* opens a thumbnail grid (3 + 2, fits 4:3 tablets to 20:9 phones). The pick (saved on the phone) drives solo play, free roam and rooms you host; *Create room* shows it with *Change map*.
+- **Online votes and rotation**: in the lobby a *Vote: next map* panel sits beside the player list. Each player taps a map (tap again to clear); counts update live. If the votes favour another map, the host's button reads **Go to map** and moves the room there (everyone reloads into that map's lobby; ready flags reset). When a match's results end, the votes, or in public quick-match rooms the rotation, pick the next map. Ties go to the tied map that comes next in rotation. Votes are host-validated and cleared after each match.
+- **Protocol**: `NetworkPlayer.MapVote` (networked byte) and `RPC_VoteMap` are new, and rooms can now be on scenes older builds don't have. So the build appends **`-maps1`** to Photon's AppVersion: v0.9 players only ever meet v0.9 players (quick match and room codes alike); older builds keep working among themselves. **No server or rules deploy is needed**: Photon Cloud separates the pools by AppVersion on its own, and there is no backend yet. When the Fusion SDK is back on the build machine, run `Tools/net-test.sh` and `Tools/scale-test.sh` to exercise the vote/move flow over real Photon.
+- **Bots on every map**: no map-specific code. The new play-mode tests run a full round with 7 bots on each map. Doorways got `NavMeshLink`s (a 1.2 m doorway is narrower than the agent clearance), which also fixes the Night Bazaar's storage room, unreachable for bots until now (scene change is one added object).
+- **Fix**: scan rings / pings (`Fx`) no longer throw if the scene changes mid-effect (map change, leaving a match).
+- **Performance**: every new map renders less than the Night Bazaar from its busiest views (≤ 68k triangles and ≤ 311 draw submissions before batching vs the bazaar's 136k / 383; budget 150k / 400). ≤ 16 point lights, none with shadows. On-device profiling is still needed.
+- Version 0.9.0 (code 14).
+
+### Not verified
+- Nothing has run on a phone. Map votes and the host moving the room were compile-checked against the Fusion API stub only (the SDK still isn't on this machine): the two-instance and scale tests weren't run, and no APK was built from a real Fusion import.
 
 ## v0.8.0 — feature gaps
 
@@ -25,7 +49,7 @@ A Play Store comparison with Hide Online: Prop Hunt, Hide 'N Seek! and Chameleon
 | Paint yourself to blend in | N | **Y** | Online (host-checked) and solo |
 | Holiday events and gifts | N | **Y** | Pongal and Diwali decorations, theme and a free gift |
 | Skins and cosmetics | P | **P** | 14 cosmetics now, still saved on the phone only: no backend exists yet (PlayFab not connected), so no cloud save |
-| Many maps | N | **N** | Only the Night Bazaar. A second layout could be put together from the existing Blender kit, but building one means running the scene generator and light/NavMesh bakes, which need the Photon SDK (the Editor assembly depends on it) that isn't on this machine, plus map selection for online play. Not done |
+| Many maps | N | **Y** (v0.9.0) | Five maps: Night Bazaar + Temple Courtyard, Railway Station, Beach Boardwalk, School Yard; map picker, lobby votes and rotation. See [v0.9.0](#v090--more-maps) |
 | Build shelters and push others | N | **N** | Different genre, left out on purpose |
 
 ### Solo play against bots (`Shift.Bots`)

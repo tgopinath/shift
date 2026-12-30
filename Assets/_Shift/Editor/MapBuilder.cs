@@ -79,6 +79,7 @@ namespace Shift.Editor
                 case "RailwayStation": BuildRailwayStation(player); break;
                 case "BeachBoardwalk": BuildBeachBoardwalk(player); break;
                 case "SchoolYard": BuildSchoolYard(player); break;
+                case "doorlinks": AddDoorLinksToNightBazaar(); return;
                 case "thumbs":
                     foreach (var m in MapCatalog.All)
                         if (m.Id != MapCatalog.NightBazaarId) RenderThumbnail(MapScenePath(m.Scene), m.Scene, 22f);
@@ -281,6 +282,7 @@ namespace Shift.Editor
             trigger.size = new Vector3(1.2f, 2.2f, 1.6f);
             frame.gameObject.AddComponent<Door>().Configure(hinge, new Vector3(1.2f, 2.3f, 0.1f));
             leaf.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
+            EnsureDoorLink(frame);
 
             var lamp = new GameObject(name + "_Lamp").AddComponent<Light>();
             lamp.transform.SetParent(_env, false);
@@ -290,6 +292,35 @@ namespace Shift.Editor
             lamp.range = 7f;
             lamp.intensity = 1.6f;
             lamp.shadows = LightShadows.None;
+        }
+
+        /// <summary>
+        /// A 1.2 m doorway is narrower than the NavMesh agent's clearance (2 × 0.5 m radius), so the bake
+        /// leaves rooms cut off. A link through each doorway lets bots path in and out; a closed door
+        /// still blocks them physically, and they press USE when stuck, which opens it.
+        /// </summary>
+        public static void EnsureDoorLink(Transform doorFrame)
+        {
+            if (doorFrame.Find("NavLink") != null) return;
+            var go = new GameObject("NavLink");
+            go.transform.SetParent(doorFrame, false);
+            var link = go.AddComponent<NavMeshLink>();
+            link.startPoint = new Vector3(0.6f, 0f, -1.1f);
+            link.endPoint = new Vector3(0.6f, 0f, 1.1f);
+            link.width = 0.8f;
+            link.bidirectional = true;
+        }
+
+        /// <summary>Adds the doorway links to the Night Bazaar without rebuilding it (its storage room was unreachable for bots).</summary>
+        [MenuItem("SHIFT/Add Door Links To Night Bazaar")]
+        public static void AddDoorLinksToNightBazaar()
+        {
+            var scene = EditorSceneManager.OpenScene(NightBazaarScene, OpenSceneMode.Single);
+            int n = 0;
+            foreach (var d in Object.FindObjectsByType<Door>(FindObjectsInactive.Include)) { EnsureDoorLink(d.transform); n++; }
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            Debug.Log($"[SHIFT] Night Bazaar: links through {n} doorway(s).");
         }
 
         /// <summary>A solid raised platform with railings and a ramp leaving one edge.</summary>
@@ -833,7 +864,7 @@ namespace Shift.Editor
             // Props: concourse, office, shelter benches, platform ends, behind the shops.
             P(5, -2f, 6.8f); P(4, -3f, 6.4f, 180f); P(4, -1f, 7.4f); P(5, 3.5f, 7f, 90f); P(10, -10.5f, 7.6f); P(6, 7.2f, 9.6f);
             P(9, -20.6f, -19f); P(3, -18.5f, -18.8f, 10f); P(5, -15f, -13.2f, 90f); P(4, -16f, -13.4f, 180f); P(2, -20.6f, -13f);
-            P(1, -14f, -9.6f); P(7, -4.4f, -9.8f); P(9, 3.4f, -15.2f, 20f); P(8, 14f, -9.8f); P(6, 20.6f, -19f); P(2, 15.5f, -19.6f);
+            P(1, -14f, -9.6f); P(7, -4.4f, -9.8f); P(9, 5.2f, -19.6f, 20f); P(8, 14f, -9.8f); P(6, 20.6f, -19f); P(2, 15.5f, -19.6f);
             P(3, 21f, 6.5f); P(1, 20.6f, 11f); P(9, 16.5f, 15f, 15f); P(8, 4.3f, 18.8f); P(10, -4.3f, 18.8f); P(6, -16.5f, 15.5f); P(3, -20.6f, 18.8f);
             P(1, -21f, -1f); P(8, -20.9f, 1.8f); P(9, 9.8f, -1.4f, 30f); P(2, -5.5f, 1.4f); P(7, 13.2f, -11f);
             P(8, 18.2f, -9f, 0f, deck); P(1, 18.9f, 1f, 0f, deck);
@@ -974,6 +1005,10 @@ namespace Shift.Editor
             Building("BlockA", new Vector3(-17.85f, 0f, 3f), new Vector3(7.7f, 3.6f, 22f), brick, roof, Vector3.right);
             Building("BlockB", new Vector3(15.85f, 0f, -17.85f), new Vector3(11.7f, 3.6f, 7.7f), brick, roof, Vector3.forward, Vector3.left);
 
+            // Library and canteen in the middle of the yard: they break the long sight lines from the gate path.
+            Building("Library", new Vector3(6.5f, 0f, -5f), new Vector3(4.4f, 3.2f, 4f), brick, roof, Vector3.left, Vector3.back);
+            Building("Canteen", new Vector3(-8.5f, 0f, 1f), new Vector3(5f, 3.2f, 4f), cream, roof, Vector3.right, Vector3.forward);
+
             // Staff room (north-east), door on its west wall.
             Room("StaffRoom", new[] { (new Vector3(14f, 0f, 8f), new Vector3(14f, 0f, 16f)), (new Vector3(14f, 0f, 8f), new Vector3(21.7f, 0f, 8f)), (new Vector3(14f, 0f, 16f), new Vector3(21.7f, 0f, 16f)) },
                 new Vector3(14f, 0f, 11.4f), false, R(13.85f, 21.7f, 7.85f, 16.15f), cream, roof);
@@ -1033,6 +1068,7 @@ namespace Shift.Editor
             P(6, 5f, 19.5f); P(1, 20.6f, 20.6f); P(3, 20.6f, -1f, 15f); P(9, 21f, 5.5f); P(10, 0.5f, -20.6f); P(7, 6.2f, 0.4f); P(2, 9.2f, 3f); P(8, 9.4f, -13.2f);
             P(3, 13.2f, -12.8f); P(6, -5.5f, 21f); P(7, -13.4f, 4.5f); P(1, 2.5f, 6.2f);
             P(8, 6f, 3f, 0f, 2f);
+            P(6, 3.7f, -7.6f); P(1, -5.4f, -1.9f); P(9, -10f, -1.6f, 15f);
 
             FinishMap(scene, new Vector3(2f, 0f, -13f),
                 new[] { new Vector3(-8f, 1.6f, 17f), new Vector3(-2f, 0f, -6f), new Vector3(18f, 0f, 12f), new Vector3(6f, 2f, 3f) },

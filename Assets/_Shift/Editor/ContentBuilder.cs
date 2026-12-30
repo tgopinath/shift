@@ -799,6 +799,7 @@ namespace Shift.Editor
             door.Configure(hinge, new Vector3(1.2f, 2.3f, 0.1f));
             // Door leaf must not carve the NavMesh as a wall.
             leaf.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
+            EnsureDoorLink(frame);
         }
 
         private static void BuildRooftop()
