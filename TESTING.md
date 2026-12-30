@@ -12,6 +12,7 @@ Batch mode on Unity 6000.6.12f1, again **without the Photon Fusion SDK**: a comp
 | Edit mode (`Tools/unity.sh test`) | **104 / 104 passed** (96 old + 8 new `MapCatalogTests`) |
 | Play mode (`-testCategory "!Network"`) | **77 / 77 passed** (30 old + 47 new `MapTests`) |
 | Two-instance and scale tests | **Not run** (need the real Fusion SDK) |
+| `Tools/unity.sh apk` (Android, IL2CPP ARM64, all five maps) | **Build succeeded**, 0 errors, 52 MB APK. Build check only: it was linked against the Fusion stub, so online play can't work in it; the APK was deleted, not installed or shipped |
 
 New edit-mode tests (`MapCatalogTests`): five maps with unique, stable, non-zero IDs (ID 1 stays the Night Bazaar); every map's scene exists, is in build settings and has a thumbnail; build order (Bootstrap 0, Night Bazaar 1, then catalog order); rotation visits every map and wraps; votes: most votes win, a single vote beats rotation, no votes → rotate (public) or stay (private), ties go to the next map in rotation, junk IDs ignored; the picked map persists and falls back.
 
