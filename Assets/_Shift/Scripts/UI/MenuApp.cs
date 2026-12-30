@@ -18,11 +18,11 @@ namespace Shift.UI
     /// </summary>
     public sealed class MenuApp : MonoBehaviour
     {
-        public enum Screen { Splash, Login, Home, Play, Matchmaking, CreateRoom, JoinRoom, Character, Inventory, Leaderboard, Profile, Settings, Loading }
+        public enum Screen { Splash, Login, Home, Play, Matchmaking, CreateRoom, JoinRoom, Character, Inventory, Leaderboard, Profile, Settings, Loading, Maps }
 
         private const string OnboardedKey = "shift.onboarded";
 
-        [SerializeField] private string offlineScene = "NightBazaar";
+        [SerializeField, Tooltip("Unused since v0.9: the map picker (MapCatalog.Selected) decides the scene.")] private string offlineScene = "NightBazaar";
         [SerializeField] private GameObject characterSource;
 
         private RectTransform _root;
@@ -67,7 +67,7 @@ namespace Shift.UI
             _toast.transform.parent.SetAsLastSibling();
 
             BuildSplash(); BuildLogin(); BuildHome(); BuildPlay(); BuildMatchmaking(); BuildCreateRoom(); BuildJoinRoom();
-            BuildCharacter(); BuildInventory(); BuildLeaderboard(); BuildProfile(); BuildSettings(); BuildLoading();
+            BuildCharacter(); BuildInventory(); BuildLeaderboard(); BuildProfile(); BuildSettings(); BuildLoading(); BuildMaps();
 
             string message = SessionMode.LastDisconnectMessage;
             SessionMode.LastDisconnectMessage = null;
@@ -340,6 +340,9 @@ namespace Shift.UI
             var s = _screens[Screen.Play];
             BackButton(s);
             Title(s, "Play");
+            // Map for solo, free roam and rooms you host (quick-match rooms then rotate).
+            _playMap = UiFactory.MenuButton("Map", s, new Vector2(520, 420), new Vector2(480, 86), "", () => Show(Screen.Maps), UiTheme.PurpleLight);
+            _playMap.GetComponentInChildren<Text>().fontSize = 30;
             PlayCard(s, new Vector2(-480, 90), "Quick match", "Join a public match with players nearby, or open one.", "Find match", UiTheme.Orange,
                 () => StartOnline(n => n.QuickMatchAsync(0), Screen.Matchmaking));
             PlayCard(s, new Vector2(0, 90), "Private room", "Pick the map and size, then share the room code.", "Create room", UiTheme.Orange,
@@ -374,7 +377,7 @@ namespace Shift.UI
         public void PlayOffline()
         {
             SessionMode.SoloBots = 0;
-            SceneManager.LoadScene(offlineScene);
+            SceneManager.LoadScene(MapCatalog.Selected.Scene);
         }
 
         /// <summary>A full offline match against AI hiders and seekers.</summary>
@@ -382,7 +385,7 @@ namespace Shift.UI
         {
             SessionMode.SoloBots = _soloBots;
             SessionMode.SoloRole = _soloRole;
-            SceneManager.LoadScene(offlineScene);
+            SceneManager.LoadScene(MapCatalog.Selected.Scene);
         }
 
         private void PlayCard(Transform parent, Vector2 pos, string title, string text, string action, Color color, UnityEngine.Events.UnityAction onClick)
@@ -406,24 +409,26 @@ namespace Shift.UI
             UiFactory.MenuButton("Cancel", s, new Vector2(0, -320), new Vector2(400, 100), "Cancel", CancelOnline, UiTheme.Purple);
         }
 
-        private Text _createPlayers;
+        private Text _createPlayers, _createMapName;
         private Image _mapCard;
+        private RawImage _createThumb;
+        private Button _playMap;
 
         private void BuildCreateRoom()
         {
             var s = _screens[Screen.CreateRoom];
             BackButton(s);
             Title(s, "Create private room");
-            // Map selection (one map for now: selected, with a description).
+            // Map: the picked map with its thumbnail; "Change map" opens the picker.
             Body(s, "MapLabel", "Map", new Vector2(-380, 260), new Vector2(500, 50), 34, TextAnchor.MiddleLeft, UiTheme.TextDim);
-            _mapCard = Card(s, "NightBazaar", new Vector2(-380, 60), new Vector2(560, 330));
+            _mapCard = Card(s, "MapCard", new Vector2(-380, 40), new Vector2(560, 380));
             var outline = _mapCard.gameObject.AddComponent<Outline>();
             outline.effectColor = UiTheme.Amber;
             outline.effectDistance = new Vector2(4, -4);
-            Body(_mapCard.transform, "Name", "<b>Night Bazaar</b>", new Vector2(0, 110), new Vector2(500, 60), 44, TextAnchor.MiddleCenter, UiTheme.Amber);
-            Body(_mapCard.transform, "Desc", "A lantern-lit night market that rearranges itself every minute. Stalls, storage room, rooftop, escape gate.",
-                new Vector2(0, -20), new Vector2(500, 170), 28);
-            Body(_mapCard.transform, "Sel", "Selected", new Vector2(0, -130), new Vector2(400, 44), 28, TextAnchor.MiddleCenter, new Color(0.5f, 0.9f, 0.7f));
+            _createThumb = Thumb(_mapCard.transform, new Vector2(0, 60), new Vector2(520, 230));
+            _createMapName = Body(_mapCard.transform, "Name", "", new Vector2(0, -95), new Vector2(520, 56), 40, TextAnchor.MiddleCenter, UiTheme.Amber);
+            UiFactory.MenuButton("ChangeMap", _mapCard.transform, new Vector2(0, -155), new Vector2(300, 60), "Change map", () => Show(Screen.Maps), UiTheme.Purple)
+                .GetComponentInChildren<Text>().fontSize = 28;
 
             Body(s, "PlayersLabel", "Players", new Vector2(380, 260), new Vector2(500, 50), 34, TextAnchor.MiddleLeft, UiTheme.TextDim);
             var stepper = Card(s, "Players", new Vector2(380, 150), new Vector2(560, 140)).transform;
@@ -452,12 +457,12 @@ namespace Shift.UI
             }, UiTheme.Orange);
         }
 
-        private Text _loadingText;
+        private Text _loadingText, _loadingTitle;
 
         private void BuildLoading()
         {
             var s = _screens[Screen.Loading];
-            Title(s, "Night Bazaar", 230, 80);
+            _loadingTitle = Title(s, "Loading", 230, 80);
             Spinner(s, new Vector2(0, 30));
             _loadingText = Body(s, "Status", "Connecting…", new Vector2(0, -120), new Vector2(1200, 60), 36);
             Body(s, "Tip", "Tip: standing still keeps you off the Echo Scanner.", new Vector2(0, -330), new Vector2(1300, 50), 28, TextAnchor.MiddleCenter, UiTheme.TextDim);
@@ -492,7 +497,9 @@ namespace Shift.UI
                 return;
             }
             Show(Screen.Loading, push: false);
-            _loadingText.text = string.IsNullOrEmpty(result.RoomCode) ? "Loading the Night Bazaar…" : $"Room {result.RoomCode}: loading the Night Bazaar…";
+            string mapName = net.IsAuthority ? MapCatalog.Selected.DisplayName : "the map";
+            _loadingTitle.text = net.IsAuthority ? MapCatalog.Selected.DisplayName : "Joining";
+            _loadingText.text = string.IsNullOrEmpty(result.RoomCode) ? $"Loading {mapName}…" : $"Room {result.RoomCode}: loading {mapName}…";
         }
 
         private void CancelOnline()
@@ -731,6 +738,76 @@ namespace Shift.UI
 
         // ---------------- refresh ----------------
 
+        // ---------------- map picker ----------------
+
+        private readonly List<(MapInfo map, Outline outline, Text state)> _mapCards = new List<(MapInfo, Outline, Text)>();
+
+        /// <summary>Every map as a thumbnail card (3 + 2 grid, fits 4:3 tablets to 20:9 phones). Tap to pick.</summary>
+        private void BuildMaps()
+        {
+            var s = _screens[Screen.Maps];
+            BackButton(s);
+            Title(s, "Choose a map");
+            Body(s, "Hint", "Used for solo play, free roam and rooms you host. Online rooms can vote for the next map in the lobby.",
+                new Vector2(0, 330), new Vector2(1300, 50), 26, TextAnchor.MiddleCenter, UiTheme.TextDim);
+            var all = MapCatalog.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var map = all[i];
+                int row = i < 3 ? 0 : 1, col = row == 0 ? i : i - 3, perRow = row == 0 ? 3 : all.Count - 3;
+                var pos = new Vector2((col - (perRow - 1) * 0.5f) * 460f, row == 0 ? 130f : -215f);
+                var card = Card(s, "Map_" + map.Scene, pos, new Vector2(430, 320));
+                var b = card.gameObject.AddComponent<Button>();
+                b.targetGraphic = card;
+                b.onClick.AddListener(() => PickMap(map));
+                var outline = card.gameObject.AddComponent<Outline>();
+                outline.effectColor = UiTheme.Amber;
+                outline.effectDistance = new Vector2(5, -5);
+                Thumb(card.transform, new Vector2(0, 35), new Vector2(400, 225), map);
+                Body(card.transform, "Name", $"<b>{map.DisplayName}</b>", new Vector2(0, -112), new Vector2(400, 50), 32, TextAnchor.MiddleLeft, UiTheme.Amber);
+                var state = Body(card.transform, "State", "", new Vector2(0, -112), new Vector2(400, 50), 26, TextAnchor.MiddleRight, new Color(0.5f, 0.9f, 0.7f));
+                _mapCards.Add((map, outline, state));
+            }
+        }
+
+        private RawImage Thumb(Transform parent, Vector2 pos, Vector2 size, MapInfo map = null)
+        {
+            var rt = At(parent, "Thumb", pos, size);
+            var img = rt.gameObject.AddComponent<RawImage>();
+            img.raycastTarget = false;
+            SetThumb(img, map ?? MapCatalog.Selected);
+            return img;
+        }
+
+        private static void SetThumb(RawImage img, MapInfo map)
+        {
+            var tex = Resources.Load<Texture2D>(map.ThumbnailResource);
+            img.texture = tex;
+            img.color = tex != null ? Color.white : map.Accent; // flat colour if a thumbnail wasn't rendered
+        }
+
+        public void PickMap(MapInfo map)
+        {
+            MapCatalog.Selected = map;
+            PlayerPrefs.Save();
+            RefreshMapViews();
+            Back();
+        }
+
+        private void RefreshMapViews()
+        {
+            var sel = MapCatalog.Selected;
+            foreach (var (map, outline, state) in _mapCards)
+            {
+                bool on = map.Id == sel.Id;
+                outline.enabled = on;
+                state.text = on ? "Selected" : string.Empty;
+            }
+            if (_createThumb != null) SetThumb(_createThumb, sel);
+            if (_createMapName != null) _createMapName.text = $"<b>{sel.DisplayName}</b>";
+            if (_playMap != null) _playMap.GetComponentInChildren<Text>().text = $"Map: {sel.DisplayName}  >";
+        }
+
         private void RefreshAll()
         {
             switch (Current)
@@ -741,7 +818,14 @@ namespace Shift.UI
                 case Screen.Leaderboard: RefreshLeaderboard(); break;
                 case Screen.Profile: RefreshProfile(); break;
                 case Screen.Settings: RefreshSettings(); break;
-                case Screen.CreateRoom: if (_createPlayers != null) _createPlayers.text = $"{_maxPlayers} max"; break;
+                case Screen.CreateRoom:
+                    if (_createPlayers != null) _createPlayers.text = $"{_maxPlayers} max";
+                    RefreshMapViews();
+                    break;
+                case Screen.Play:
+                case Screen.Maps:
+                    RefreshMapViews();
+                    break;
                 case Screen.Matchmaking:
                     if (_mmStatus != null) _mmStatus.text = "Looking for an open room…";
                     break;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Fusion;
+using Fusion.Photon.Realtime;
 using Fusion.Sockets;
 using Shift.Core;
 using Shift.Match;
@@ -17,9 +18,17 @@ namespace Shift.Networking.Fusion
     /// in Host mode: the host's device is the state authority; the same code runs as a dedicated
     /// server later (GameMode.Server). Created once at startup and kept across scenes.
     /// </summary>
-    public sealed class FusionNetworkService : MonoBehaviour, INetworkService, ILobbyService, IMatchView, IMatchActions, INetworkRunnerCallbacks
+    public sealed class FusionNetworkService : MonoBehaviour, INetworkService, ILobbyService, IMapVoteService, IMatchView, IMatchActions, INetworkRunnerCallbacks
     {
         public static FusionNetworkService Instance { get; private set; }
+
+        /// <summary>
+        /// Online protocol version, appended to Photon's AppVersion so builds that can't play together
+        /// never meet in matchmaking or by room code. "maps1": several map scenes, map votes
+        /// (NetworkPlayer.MapVote) and the host moving the room between maps. Bump it whenever
+        /// networked state or the scene list changes in a way older builds can't follow.
+        /// </summary>
+        public const string ProtocolVersion = "maps1";
 
         private NetworkContent _content;
         private NetworkRunner _runner;
@@ -54,6 +63,7 @@ namespace Shift.Networking.Fusion
             _rules = _content != null && _content.matchSettings != null ? _content.matchSettings.ToRules() : new MatchRules();
             Services.Register<INetworkService>(this);
             Services.Register<ILobbyService>(this);
+            Services.Register<IMapVoteService>(this);
             Services.Register<IMatchView>(this);
             Services.Register<IMatchActions>(this);
             NetworkPlayer.ChatShown += OnChatShown;
@@ -132,8 +142,9 @@ namespace Shift.Networking.Fusion
             var sceneManager = go.AddComponent<NetworkSceneManagerDefault>();
             _runner.AddCallbacks(this);
 
+            // The host starts on the player's picked map; joining clients follow whatever the host loaded.
             var scene = new NetworkSceneInfo();
-            scene.AddSceneRef(SceneRef.FromIndex(_content.gameSceneBuildIndex), LoadSceneMode.Single, LocalPhysicsMode.None, true);
+            scene.AddSceneRef(SceneRef.FromIndex(SceneIndexFor(MapCatalog.Selected.Id)), LoadSceneMode.Single, LocalPhysicsMode.None, true);
 
             int max = Mathf.Clamp(maxPlayers <= 0 ? _content.maxPlayers : maxPlayers, 2, 30);
             SessionMode.IsOnline = true;
@@ -146,6 +157,7 @@ namespace Shift.Networking.Fusion
                 IsOpen = true,
                 Scene = scene,
                 SceneManager = sceneManager,
+                CustomPhotonAppSettings = VersionedAppSettings(),
             });
 
             if (!result.Ok)
@@ -307,7 +319,15 @@ namespace Shift.Networking.Fusion
             return LobbyRules.CanStart(total, ready, min, out reason);
         }
 
-        public void StartMatch() => StartMatch(-1);
+        /// <summary>
+        /// Host's Start button. If the lobby voted for another map, the room moves there first (everyone
+        /// reloads into that map's lobby, ready flags reset) and the host starts from there.
+        /// </summary>
+        public void StartMatch()
+        {
+            if (IsHost && HostChangeMap(DecideNextMap(afterMatch: false))) return;
+            StartMatch(-1);
+        }
 
         /// <summary>Host: starts a match. forcedSeekerId ≥ 0 makes that player the only seeker (tests).</summary>
         public void StartMatch(int forcedSeekerId)
@@ -320,6 +340,82 @@ namespace Shift.Networking.Fusion
         {
             if (!IsHost || SessionState.Instance == null) return;
             SessionState.Instance.HostReturnToLobby(NetworkPlayer.All);
+        }
+
+        // ---------------- maps: votes, rotation, moving the room ----------------
+
+        private static FusionAppSettings VersionedAppSettings()
+        {
+            var settings = PhotonAppSettings.Global.AppSettings.GetCopy();
+            settings.AppVersion = string.IsNullOrEmpty(settings.AppVersion) ? ProtocolVersion : settings.AppVersion + "-" + ProtocolVersion;
+            return settings;
+        }
+
+        private int SceneIndexFor(byte mapId)
+        {
+            var map = MapCatalog.Get(mapId) ?? MapCatalog.Default;
+            int index = SceneUtility.GetBuildIndexByScenePath(map.ScenePath);
+            return index >= 0 ? index : (_content != null ? _content.gameSceneBuildIndex : 1);
+        }
+
+        public bool VotingAvailable => InSession;
+        public byte CurrentMap => MapCatalog.ByScene(SceneManager.GetActiveScene().name)?.Id ?? 0;
+        /// <summary>Public (quick-match) rooms rotate maps after each match; private rooms stay unless voted.</summary>
+        public bool Rotates => _runner != null && _runner.SessionInfo != null && _runner.SessionInfo.IsValid && _runner.SessionInfo.IsVisible;
+
+        public byte LocalVote
+        {
+            get
+            {
+                var p = LocalPlayer();
+                return p != null ? p.MapVote : (byte)0;
+            }
+        }
+
+        public void Vote(byte mapId)
+        {
+            var p = LocalPlayer();
+            if (p != null) p.RPC_VoteMap(mapId);
+        }
+
+        private readonly List<byte> _votes = new List<byte>();
+
+        public void GetVotes(List<byte> into)
+        {
+            into.Clear();
+            foreach (var p in NetworkPlayer.All)
+                if (p != null && p.Object != null && p.Object.IsValid) into.Add(p.MapVote);
+        }
+
+        /// <summary>The map the room plays next: most votes, else (after a match in a public room) the next in rotation.</summary>
+        public byte DecideNextMap(bool afterMatch)
+        {
+            GetVotes(_votes);
+            return MapVote.Decide(_votes, CurrentMap, afterMatch && Rotates);
+        }
+
+        public byte PreviewNext(bool afterMatch) => DecideNextMap(afterMatch);
+
+        /// <summary>
+        /// Host: moves the whole room to another map. Players and the session object are despawned and
+        /// the scene is loaded for everyone; OnSceneLoadDone then respawns them in the new map's lobby,
+        /// exactly as when the room was first opened. Returns false if it's already this map.
+        /// </summary>
+        public bool HostChangeMap(byte mapId)
+        {
+            if (_runner == null || !_runner.IsServer || mapId == 0 || mapId == CurrentMap) return false;
+            var map = MapCatalog.Get(mapId);
+            if (map == null) return false;
+            int index = SceneUtility.GetBuildIndexByScenePath(map.ScenePath);
+            if (index < 0) return false;
+            foreach (var kv in _spawned) if (kv.Value != null && kv.Value.IsValid) _runner.Despawn(kv.Value);
+            _spawned.Clear();
+            var session = SessionState.Instance;
+            if (session != null && session.Object != null && session.Object.IsValid) _runner.Despawn(session.Object);
+            _sceneReady = false;
+            Debug.Log($"[SHIFT] host moves the room to {map.DisplayName}");
+            _runner.LoadScene(SceneRef.FromIndex(index), LoadSceneMode.Single);
+            return true;
         }
 
         // ---------------- IMatchActions ----------------

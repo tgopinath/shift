@@ -80,9 +80,9 @@ namespace Shift.Editor
                 case "BeachBoardwalk": BuildBeachBoardwalk(player); break;
                 case "SchoolYard": BuildSchoolYard(player); break;
                 case "thumbs":
-                    RenderThumbnail(NightBazaarScene, "NightBazaar", 22f);
                     foreach (var m in MapCatalog.All)
                         if (m.Id != MapCatalog.NightBazaarId) RenderThumbnail(MapScenePath(m.Scene), m.Scene, 22f);
+                    RenderThumbnail(NightBazaarScene, "NightBazaar", 22f);
                     break;
                 default: BuildMaps(); return;
             }
@@ -601,6 +601,9 @@ namespace Shift.Editor
             const int w = 640, h = 360;
             var rt = new RenderTexture(w, h, 24);
             cam.targetTexture = rt;
+            // The first render after opening a scene in batch mode comes out with flat, tinted
+            // materials (assets still loading), so render a warm-up frame and keep the second.
+            cam.Render();
             cam.Render();
             RenderTexture.active = rt;
             var tex = new Texture2D(w, h, TextureFormat.RGB24, false);

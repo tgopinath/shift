@@ -48,6 +48,8 @@ namespace Shift.Networking.Fusion
         [Networked] public int PaintReadyTick { get; set; }
         /// <summary>Paint-to-blend colour on the worn prop (PaintRules.Pack), 0 = none.</summary>
         [Networked] public int PaintRgb { get; set; }
+        /// <summary>The map this player votes to play next (MapCatalog ID, 0 = no vote). Protocol "maps1".</summary>
+        [Networked] public byte MapVote { get; set; }
 
         /// <summary>Host-only tally of shrines this player lit this match (reward input, not replicated).</summary>
         public int ObjectivesThisMatch { get; set; }
@@ -441,6 +443,7 @@ namespace Shift.Networking.Fusion
         {
             HostResetForMatch(Team.None, position, rotation);
             Ready = false;
+            MapVote = 0; // a fresh vote after every match
         }
 
         /// <summary>Host only: moves the player without simulation (spawn, match start).</summary>
@@ -507,6 +510,16 @@ namespace Shift.Networking.Fusion
         {
             DisplayName = LocalProfile.Sanitize(displayName);
             ListChanged?.Invoke();
+        }
+
+        /// <summary>Lobby only: vote for the next map (0 clears). The host checks the ID.</summary>
+        [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+        public void RPC_VoteMap(byte mapId)
+        {
+            var session = SessionState.Instance;
+            if (session != null && session.Phase != LobbyPhase.Lobby) return;
+            if (mapId != 0 && !Shift.Core.MapCatalog.IsValid(mapId)) return;
+            MapVote = mapId;
         }
 
         [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]

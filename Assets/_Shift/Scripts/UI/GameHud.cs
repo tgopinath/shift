@@ -731,7 +731,74 @@ namespace Shift.UI
             _backButton = UiFactory.MenuButton("BackToLobby", panel, Vector2.zero, new Vector2(500, 90), "Back to lobby", () => _lobby?.ReturnToLobby(), UiTheme.Purple);
             Anchor(_backButton, new Vector2(0, 90));
             _lobbyPanel = panel.gameObject;
+            if (Services.TryGet(out _votes)) BuildVotePanel(safe);
             RefreshLobby();
+        }
+
+        // ---------- online lobby: next-map vote ----------
+
+        private IMapVoteService _votes;
+        private GameObject _votePanel;
+        private Text _voteStatus;
+        private readonly List<(MapInfo map, Button button, Text label)> _voteRows = new List<(MapInfo, Button, Text)>();
+        private readonly List<byte> _voteList = new List<byte>();
+        private readonly int[] _voteCounts = new int[MapCatalog.Count];
+
+        /// <summary>Beside the lobby list: one row per map. Tap to vote (tap again to clear).</summary>
+        private void BuildVotePanel(Transform safe)
+        {
+            int n = MapCatalog.Count;
+            float h = 96 + n * 78 + 70;
+            var panel = UiFactory.Rect("MapVotePanel", safe, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(750, -30), new Vector2(520, h));
+            UiFactory.Image(panel, UiTheme.NavyPanel, UiSprites.Rounded);
+            var titleRt = UiFactory.Rect("Title", panel, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -14), new Vector2(480, 64));
+            UiFactory.Label(titleRt, "Vote: next map", 38, UiTheme.Amber);
+            for (int i = 0; i < n; i++)
+            {
+                var map = MapCatalog.All[i];
+                var b = UiFactory.MenuButton("Vote_" + map.Scene, panel, Vector2.zero, new Vector2(480, 68), "", () =>
+                {
+                    if (_votes == null) return;
+                    _votes.Vote(_votes.LocalVote == map.Id ? (byte)0 : map.Id);
+                    _nextLobbyRefresh = 0f;
+                }, UiTheme.ButtonIdle);
+                var rt = (RectTransform)b.transform;
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+                rt.anchoredPosition = new Vector2(0, -116 - i * 78);
+                var label = b.GetComponentInChildren<Text>();
+                label.fontSize = 26;
+                label.supportRichText = true;
+                _voteRows.Add((map, b, label));
+            }
+            var statusRt = UiFactory.Rect("Status", panel, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 12), new Vector2(490, 56));
+            _voteStatus = UiFactory.Label(statusRt, "", 24, UiTheme.TextDim, TextAnchor.MiddleCenter, FontStyle.Normal);
+            _votePanel = panel.gameObject;
+        }
+
+        /// <summary>Updates the vote rows; returns true when the host's Start would move the room to another map.</summary>
+        private bool RefreshVotes(bool lobby)
+        {
+            if (_votePanel == null) return false;
+            _votePanel.SetActive(lobby && _votes.VotingAvailable);
+            if (!_votePanel.activeSelf) return false;
+            _votes.GetVotes(_voteList);
+            MapVote.Count(_voteList, _voteCounts);
+            byte current = _votes.CurrentMap, mine = _votes.LocalVote, next = _votes.PreviewNext(false);
+            for (int i = 0; i < _voteRows.Count; i++)
+            {
+                var (map, button, label) = _voteRows[i];
+                int c = i < _voteCounts.Length ? _voteCounts[i] : 0;
+                string tag = map.Id == current ? "  <color=#9A93B8>(now)</color>" : "";
+                string count = c == 0 ? "" : $"   <color=#FFC24A>{c} vote{(c == 1 ? "" : "s")}</color>";
+                label.text = (map.Id == mine ? "> " : "") + map.DisplayName + tag + count;
+                button.image.color = map.Id == mine ? new Color(0.36f, 0.28f, 0.6f) : UiTheme.ButtonIdle;
+            }
+            bool moving = next != 0 && next != current;
+            var nextMap = MapCatalog.Get(next);
+            _voteStatus.text = moving
+                ? (_lobby != null && _lobby.IsHost ? $"Start moves the room to {nextMap.DisplayName}" : $"Most votes: {nextMap.DisplayName}")
+                : (_votes.Rotates ? "No votes: the room rotates maps after each match" : "Tap a map to vote");
+            return moving && _lobby != null && _lobby.IsHost;
         }
 
         private static void Anchor(Button b, Vector2 posFromBottom)
@@ -776,11 +843,13 @@ namespace Shift.UI
             _readyLabel.text = _lobby.LocalReady ? "Not ready" : "Ready";
             _startButton.gameObject.SetActive(lobby && _lobby.IsHost);
             _backButton.gameObject.SetActive(!lobby && _lobby.IsHost);
+            bool moveMap = RefreshVotes(lobby);
             if (lobby)
             {
                 bool can = _lobby.CanStart(out var reason);
-                _startButton.interactable = can;
-                _lobbyStatus.text = _lobby.IsHost ? (can ? "Everyone's ready. Start when you like." : reason) : "Waiting for the host to start";
+                _startButton.interactable = can || moveMap; // moving to the voted map doesn't need everyone ready
+                _startButton.GetComponentInChildren<Text>().text = moveMap ? "Go to map" : "Start";
+                _lobbyStatus.text = _lobby.IsHost ? (moveMap ? "Votes picked another map" : can ? "Everyone's ready. Start when you like." : reason) : "Waiting for the host to start";
                 if (!_lobby.IsHost) ((RectTransform)_readyButton.transform).anchoredPosition = new Vector2(0, 90);
             }
             else

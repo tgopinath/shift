@@ -134,7 +134,14 @@ namespace Shift.Networking.Fusion
             HostRunMapEvents();
             if (before != MatchPhase.Results && _machine.Phase == MatchPhase.Results) HostGrantRewards();
 
-            if (_machine.IsResultsOver(Runner.Tick)) HostReturnToLobby(NetworkPlayer.All);
+            if (_machine.IsResultsOver(Runner.Tick))
+            {
+                _machine = null; // the clock stops: back to the lobby, or on to the next map
+                // Votes (or, in public rooms, the rotation) pick the next map; moving reloads everyone into its lobby.
+                var service = FusionNetworkService.Instance;
+                byte next = service != null ? service.DecideNextMap(afterMatch: true) : (byte)0;
+                if (next == 0 || service == null || !service.HostChangeMap(next)) HostReturnToLobby(NetworkPlayer.All);
+            }
         }
 
         /// <summary>Counts that feed the win rules. Players who left are simply not in the list.</summary>
