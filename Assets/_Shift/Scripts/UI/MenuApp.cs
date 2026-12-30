@@ -193,13 +193,19 @@ namespace Shift.UI
             Body(s, "Studio", "BANIANTREEE", new Vector2(0, -400), new Vector2(800, 50), 28, TextAnchor.MiddleCenter, UiTheme.TextDim);
         }
 
+#if SHIFT_SOLO
+        private static bool SoloOnly => true; // browser version: no Photon, no online play
+#else
+        private static bool SoloOnly => false;
+#endif
+
         private InputField _loginName;
 
         private void BuildLogin()
         {
             var s = _screens[Screen.Login];
             Title(s, "Welcome to SHIFT", 300);
-            Body(s, "Ask", "What should other players call you?", new Vector2(0, 170), new Vector2(1200, 60), 38);
+            Body(s, "Ask", SoloOnly ? "What should we call you?" : "What should other players call you?", new Vector2(0, 170), new Vector2(1200, 60), 38);
             _loginName = TextField(s, "Name", new Vector2(0, 50), new Vector2(700, 110), LocalProfile.MaxNameLength, "Your name");
             UiFactory.MenuButton("Guest", s, new Vector2(0, -110), new Vector2(560, 120), "Play as guest", () =>
             {
@@ -210,7 +216,7 @@ namespace Shift.UI
                 PlayerPrefs.Save();
                 Show(Screen.Home, push: false);
             }, UiTheme.Orange);
-            Body(s, "Note", "Your progress is saved on this device. Online accounts arrive in a later update.", new Vector2(0, -260), new Vector2(1300, 60), 28, TextAnchor.MiddleCenter, UiTheme.TextDim);
+            Body(s, "Note", SoloOnly ? "Your progress is saved in this browser." : "Your progress is saved on this device. Online accounts arrive in a later update.", new Vector2(0, -260), new Vector2(1300, 60), 28, TextAnchor.MiddleCenter, UiTheme.TextDim);
         }
 
         private static InputField TextField(Transform parent, string name, Vector2 pos, Vector2 size, int limit, string placeholderText, InputField.ContentType type = InputField.ContentType.Standard)
@@ -343,30 +349,37 @@ namespace Shift.UI
             // Map for solo, free roam and rooms you host (quick-match rooms then rotate).
             _playMap = UiFactory.MenuButton("Map", s, new Vector2(520, 420), new Vector2(480, 86), "", () => Show(Screen.Maps), UiTheme.PurpleLight);
             _playMap.GetComponentInChildren<Text>().fontSize = 30;
+#if SHIFT_SOLO
+            // Browser version: no online play, so solo takes the middle of the screen.
+            const float soloY = 170f;
+            Body(s, "SoloHint", "Hide as an everyday object, or hunt the bots that do. The map moves every minute.", new Vector2(0, 150), new Vector2(1300, 90), 34, TextAnchor.MiddleCenter);
+#else
+            const float soloY = 0f;
             PlayCard(s, new Vector2(-480, 90), "Quick match", "Join a public match with players nearby, or open one.", "Find match", UiTheme.Orange,
                 () => StartOnline(n => n.QuickMatchAsync(0), Screen.Matchmaking));
             PlayCard(s, new Vector2(0, 90), "Private room", "Pick the map and size, then share the room code.", "Create room", UiTheme.Orange,
                 () => Show(Screen.CreateRoom));
             PlayCard(s, new Vector2(480, 90), "Join a room", "Got a code from a friend? Enter it here.", "Enter code", UiTheme.PurpleLight,
                 () => Show(Screen.JoinRoom));
+#endif
             // Offline: a full match against bots, or free roam to practise moving and disguising.
             Button bots = null, role = null;
-            bots = UiFactory.MenuButton("SoloBots", s, new Vector2(-330, -190), new Vector2(400, 70), "", () =>
+            bots = UiFactory.MenuButton("SoloBots", s, new Vector2(-330, -190 + soloY), new Vector2(400, 70), "", () =>
             {
                 _soloBots = _soloBots >= 9 ? 3 : _soloBots + 2;
                 bots.GetComponentInChildren<Text>().text = BotsLabel();
             }, UiTheme.PurpleLight);
             bots.GetComponentInChildren<Text>().text = BotsLabel();
             bots.GetComponentInChildren<Text>().fontSize = 28;
-            role = UiFactory.MenuButton("SoloRole", s, new Vector2(110, -190), new Vector2(400, 70), "", () =>
+            role = UiFactory.MenuButton("SoloRole", s, new Vector2(110, -190 + soloY), new Vector2(400, 70), "", () =>
             {
                 _soloRole = (_soloRole + 1) % 3;
                 role.GetComponentInChildren<Text>().text = RoleLabel();
             }, UiTheme.PurpleLight);
             role.GetComponentInChildren<Text>().text = RoleLabel();
             role.GetComponentInChildren<Text>().fontSize = 28;
-            UiFactory.MenuButton("Solo", s, new Vector2(-330, -300), new Vector2(620, 110), "Play solo vs bots", PlaySolo, UiTheme.Orange);
-            UiFactory.MenuButton("Practice", s, new Vector2(330, -300), new Vector2(620, 110), "Free roam (practice)", PlayOffline, UiTheme.Purple);
+            UiFactory.MenuButton("Solo", s, new Vector2(-330, -300 + soloY), new Vector2(620, 110), "Play solo vs bots", PlaySolo, UiTheme.Orange);
+            UiFactory.MenuButton("Practice", s, new Vector2(330, -300 + soloY), new Vector2(620, 110), "Free roam (practice)", PlayOffline, UiTheme.Purple);
         }
 
         private int _soloBots = 5, _soloRole;
@@ -748,7 +761,7 @@ namespace Shift.UI
             var s = _screens[Screen.Maps];
             BackButton(s);
             Title(s, "Choose a map");
-            Body(s, "Hint", "Used for solo play, free roam and rooms you host. Online rooms can vote for the next map in the lobby.",
+            Body(s, "Hint", SoloOnly ? "Used for solo matches and free roam." : "Used for solo play, free roam and rooms you host. Online rooms can vote for the next map in the lobby.",
                 new Vector2(0, 330), new Vector2(1300, 50), 26, TextAnchor.MiddleCenter, UiTheme.TextDim);
             var all = MapCatalog.All;
             for (int i = 0; i < all.Count; i++)

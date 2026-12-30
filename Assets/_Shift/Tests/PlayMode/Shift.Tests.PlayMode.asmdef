@@ -31,9 +31,7 @@
     "Fusion.Log.dll"
   ],
   "autoReferenced": false,
-  "defineConstraints": [
-    "UNITY_INCLUDE_TESTS"
-  ],
+  "defineConstraints": ["UNITY_INCLUDE_TESTS", "!SHIFT_SOLO"],
   "versionDefines": [],
   "noEngineReferences": false
 }

@@ -35,9 +35,16 @@ namespace Shift.SaveSystem
         public static GraphicsTier Recommended(int systemMemoryMb) =>
             systemMemoryMb > 0 && systemMemoryMb < 3500 ? GraphicsTier.Low : systemMemoryMb < 6500 ? GraphicsTier.Medium : GraphicsTier.High;
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // Browsers report the page's memory, not the device's.
+        private static GraphicsTier DefaultTier => Application.isMobilePlatform ? GraphicsTier.Medium : GraphicsTier.High;
+#else
+        private static GraphicsTier DefaultTier => Recommended(SystemInfo.systemMemorySize);
+#endif
+
         public static GraphicsTier Tier
         {
-            get => (GraphicsTier)PlayerPrefs.GetInt(Key, (int)Recommended(SystemInfo.systemMemorySize));
+            get => (GraphicsTier)PlayerPrefs.GetInt(Key, (int)DefaultTier);
             set { PlayerPrefs.SetInt(Key, (int)value); Apply(); }
         }
 
@@ -52,7 +59,11 @@ namespace Shift.SaveSystem
         {
             Active = tier;
             var s = Settings(tier);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            Application.targetFrameRate = -1; // the browser paces frames
+#else
             Application.targetFrameRate = s.TargetFps;
+#endif
 #if !UNITY_EDITOR
             // Mutating the pipeline asset is fine in a player; in the Editor it would rewrite the asset file.
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)

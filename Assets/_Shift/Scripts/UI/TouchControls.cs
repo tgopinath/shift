@@ -41,13 +41,13 @@ namespace Shift.UI
         {
             _zone = (RectTransform)transform;
             _canvas = GetComponentInParent<Canvas>();
-            if (stickBase != null) _restPosition = stickBase.anchoredPosition;
         }
 
         public void OnPointerDown(PointerEventData e)
         {
             if (_pointer != -1) return;
             _pointer = e.pointerId;
+            _restPosition = stickBase.anchoredPosition; // where the HUD (or the layout editor) put it
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_zone, e.position, e.pressEventCamera, out var local))
                 stickBase.anchoredPosition = local - LocalOffset();
             SetAlpha(1f);
@@ -73,10 +73,11 @@ namespace Shift.UI
 
         private void Release()
         {
+            bool moved = IsActive;
             _pointer = -1;
             Value = Vector2.zero;
             if (knob != null) knob.anchoredPosition = Vector2.zero;
-            if (stickBase != null) stickBase.anchoredPosition = _restPosition;
+            if (moved && stickBase != null) stickBase.anchoredPosition = _restPosition;
             SetAlpha(0.45f);
         }
 

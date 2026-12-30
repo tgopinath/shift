@@ -1,0 +1,1 @@
+{ "name": "Shift.WebBuild", "rootNamespace": "Shift.Editor", "references": [], "includePlatforms": ["Editor"], "autoReferenced": false }

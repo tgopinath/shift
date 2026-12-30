@@ -35,7 +35,7 @@
     "Fusion.Log.dll"
   ],
   "autoReferenced": false,
-  "defineConstraints": [],
+  "defineConstraints": ["!SHIFT_SOLO"],
   "versionDefines": [],
   "noEngineReferences": false
 }
