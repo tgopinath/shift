@@ -171,14 +171,8 @@ namespace Shift.Editor
             }
         }
 
-        public static void ApplyBuildScenes()
-        {
-            EditorBuildSettings.scenes = new[]
-            {
-                new EditorBuildSettingsScene(BootstrapScene, true),
-                new EditorBuildSettingsScene(ContentBuilder.NightBazaarScene, true),
-            };
-        }
+        /// <summary>Bootstrap, then every map that exists, in MapCatalog order (see ContentBuilder.AddMapsToBuildSettings).</summary>
+        public static void ApplyBuildScenes() => ContentBuilder.AddMapsToBuildSettings();
 
         private static Material Mat(string name, Color color, bool emissive = false)
         {

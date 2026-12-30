@@ -23,7 +23,7 @@ namespace Shift.Editor
     /// greybox Night Bazaar scene with a baked NavMesh. Re-runnable: assets are overwritten in place
     /// (GUIDs kept), so references stay valid. Placeholder art is replaced in Phase 5.
     /// </summary>
-    public static class ContentBuilder
+    public static partial class ContentBuilder
     {
         private const string Root = ShiftProjectSetup.Root;
         private const string MatDir = Root + "/Art/Materials";
@@ -260,6 +260,11 @@ namespace Shift.Editor
 
         private static Material TerraceMat(string name)
         {
+            if (_townOverride != null)
+            {
+                var themed = _townOverride("Terrace", name);
+                if (themed != null) return themed;
+            }
             switch (name)
             {
                 case "Coping": return Mat("Coping", new Color(0.27f, 0.24f, 0.33f), 0.2f);
@@ -271,6 +276,11 @@ namespace Shift.Editor
 
         private static Material TownMat(string model, string name)
         {
+            if (_townOverride != null)
+            {
+                var themed = _townOverride(model, name);
+                if (themed != null) return themed;
+            }
             switch (name)
             {
                 case "Plaster": return model == "Shop" ? Mat("ShopPlaster", new Color(0.82f, 0.7f, 0.6f), 0.1f) : Mat("WallPlaster", new Color(0.42f, 0.35f, 0.52f), 0.1f);
@@ -575,7 +585,22 @@ namespace Shift.Editor
             // Player, camera, HUD
             var spawn = new GameObject("SpawnPoint").transform;
             spawn.SetPositionAndRotation(new Vector3(0f, 0f, -16f), Quaternion.identity);
+            CreatePlayerRig(playerPrefab, spawn);
 
+            CreateEventSystem();
+            new GameObject("Ambience").AddComponent<AmbienceAudio>();
+            BakeNavMesh(NavMeshDataPath);
+
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(NightBazaarScene));
+            EditorSceneManager.SaveScene(scene, NightBazaarScene);
+            BakeLighting(LightingSettingsPath, 1024, 8f, BuildLightProbes);
+            EditorSceneManager.SaveScene(scene, NightBazaarScene);
+            Debug.Log($"[SHIFT] Night Bazaar built with {_propCount} props.");
+        }
+
+        /// <summary>The offline player at the spawn point, the follow camera and the HUD.</summary>
+        private static void CreatePlayerRig(GameObject playerPrefab, Transform spawn)
+        {
             var player = (GameObject)PrefabUtility.InstantiatePrefab(playerPrefab);
             player.transform.SetPositionAndRotation(spawn.position, spawn.rotation);
             player.AddComponent<OfflineOnly>(); // online sessions spawn networked players instead
@@ -606,16 +631,6 @@ namespace Shift.Editor
             pso = new SerializedObject(proot);
             pso.FindProperty("inputSourceComponent").objectReferenceValue = hud.GetComponent<TouchInputSource>();
             pso.ApplyModifiedPropertiesWithoutUndo();
-
-            CreateEventSystem();
-            new GameObject("Ambience").AddComponent<AmbienceAudio>();
-            BakeNavMesh();
-
-            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(NightBazaarScene));
-            EditorSceneManager.SaveScene(scene, NightBazaarScene);
-            BakeLighting();
-            EditorSceneManager.SaveScene(scene, NightBazaarScene);
-            Debug.Log($"[SHIFT] Night Bazaar built with {_propCount} props.");
         }
 
         public static void CreateEventSystem()
@@ -1109,7 +1124,7 @@ namespace Shift.Editor
         /// props). Every light the map events change stays realtime; the moon is Mixed so its
         /// direct light and shadows stay realtime too.
         /// </summary>
-        private static void BakeLighting()
+        private static void BakeLighting(string settingsPath, int maxSize, float resolution, System.Action buildProbes)
         {
             foreach (var l in Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 if (l.lightmapBakeType != LightmapBakeType.Mixed) l.lightmapBakeType = LightmapBakeType.Realtime;
@@ -1133,21 +1148,21 @@ namespace Shift.Editor
                     probeLit++;
                 }
             }
-            BuildLightProbes();
+            buildProbes();
 
-            var ls = AssetDatabase.LoadAssetAtPath<LightingSettings>(LightingSettingsPath);
+            var ls = AssetDatabase.LoadAssetAtPath<LightingSettings>(settingsPath);
             if (ls == null)
             {
-                ls = new LightingSettings { name = "NightBazaarLighting" };
-                AssetDatabase.CreateAsset(ls, LightingSettingsPath);
+                ls = new LightingSettings { name = System.IO.Path.GetFileNameWithoutExtension(settingsPath) };
+                AssetDatabase.CreateAsset(ls, settingsPath);
             }
             ls.bakedGI = true;
             ls.realtimeGI = false;
             ls.mixedBakeMode = MixedLightingMode.IndirectOnly;
             ls.lightmapper = LightingSettings.Lightmapper.ProgressiveGPU; // falls back to CPU when no GPU
-            ls.lightmapResolution = 8f;
+            ls.lightmapResolution = resolution;
             ls.lightmapPadding = 2;
-            ls.lightmapMaxSize = 1024;
+            ls.lightmapMaxSize = maxSize;
             ls.directionalityMode = LightmapsMode.NonDirectional; // cheaper on mobile
             ls.lightmapCompression = LightmapCompression.NormalQuality;
             ls.ao = true;
@@ -1197,7 +1212,7 @@ namespace Shift.Editor
             go.AddComponent<LightProbeGroup>().probePositions = positions.ToArray();
         }
 
-        private static void BakeNavMesh()
+        private static void BakeNavMesh(string navMeshDataPath)
         {
             var go = new GameObject("NavMesh");
             var surface = go.AddComponent<NavMeshSurface>();
@@ -1206,8 +1221,8 @@ namespace Shift.Editor
             surface.layerMask = (1 << ShiftLayers.Environment) | (1 << ShiftLayers.Prop);
             surface.BuildNavMesh();
             if (surface.navMeshData == null) throw new System.InvalidOperationException("NavMesh bake produced no data.");
-            AssetDatabase.DeleteAsset(NavMeshDataPath);
-            AssetDatabase.CreateAsset(surface.navMeshData, NavMeshDataPath);
+            AssetDatabase.DeleteAsset(navMeshDataPath);
+            AssetDatabase.CreateAsset(surface.navMeshData, navMeshDataPath);
         }
     }
 }

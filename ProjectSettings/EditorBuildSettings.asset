@@ -11,5 +11,17 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/_Shift/Scenes/NightBazaar/NightBazaar.unity
     guid: e49f23c2749aa46f3867112c21b66b7c
+  - enabled: 1
+    path: Assets/_Shift/Scenes/TempleCourtyard/TempleCourtyard.unity
+    guid: b2cf1a445d4a349059e8e85ee4f2928a
+  - enabled: 1
+    path: Assets/_Shift/Scenes/RailwayStation/RailwayStation.unity
+    guid: 62230d72ef7e04f528341b65f942d7b8
+  - enabled: 1
+    path: Assets/_Shift/Scenes/BeachBoardwalk/BeachBoardwalk.unity
+    guid: 3c145a9606a744f30b527fcf86e26ff2
+  - enabled: 1
+    path: Assets/_Shift/Scenes/SchoolYard/SchoolYard.unity
+    guid: 685e61fae936544498de4efa52c0b5be
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

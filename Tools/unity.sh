@@ -6,6 +6,7 @@
 #   Tools/unity.sh apk       # Builds/Android/SHIFT-<ver>-dev.apk
 #   Tools/unity.sh apkrel    # Builds/Android/SHIFT-<ver>.apk (non-development, for download)
 #   Tools/unity.sh shots     # render map review images -> Logs/shots/*.png
+#   Tools/unity.sh maps      # build the extra maps (scenes, NavMesh, lighting, menu thumbnails); `maps TempleCourtyard` for one
 #   Tools/unity.sh storeart  # app icon + feature graphic -> Docs/store, sets the player icon
 #   Tools/unity.sh aab       # release AAB (SHIFT_KEYSTORE_* env vars for the upload key) -> Builds/Android
 #   Tools/unity.sh mac       # Builds/Mac/SHIFT.app (second player for multiplayer tests)
@@ -23,6 +24,7 @@ case "${1:-test}" in
   apk)      "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget Android -executeMethod Shift.Editor.BuildScript.BuildAndroidDevApk -logFile "$ROOT/Logs/build-android.log" ;;
   apkrel)   "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget Android -executeMethod Shift.Editor.BuildScript.BuildAndroidReleaseApk -logFile "$ROOT/Logs/build-android-release.log" ;;
   mac)      "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget OSXUniversal -executeMethod Shift.Editor.BuildScript.BuildMac -logFile "$ROOT/Logs/build-mac.log" ;;
+  maps)     "$UNITY" -batchmode -quit -projectPath "$ROOT" -executeMethod Shift.Editor.ContentBuilder.BuildMapFromCommandLine -shiftMap "${2:-all}" -logFile "$ROOT/Logs/maps.log" ;;
   shots)    "$UNITY" -batchmode -quit -projectPath "$ROOT" -executeMethod Shift.Editor.Screenshots.CaptureMap -logFile "$ROOT/Logs/shots.log" ;;
   storeart) "$UNITY" -batchmode -quit -projectPath "$ROOT" -executeMethod Shift.Editor.StoreArt.RenderAll -logFile "$ROOT/Logs/storeart.log" ;;
   aab)      "$UNITY" -batchmode -quit -projectPath "$ROOT" -buildTarget Android -executeMethod Shift.Editor.BuildScript.BuildAndroidReleaseAab -logFile "$ROOT/Logs/build-aab.log" ;;
