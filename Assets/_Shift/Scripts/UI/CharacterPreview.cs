@@ -78,6 +78,7 @@ namespace Shift.UI
         }
 
         public void Apply(byte color, byte hat) => _cosmetics?.Apply(color, hat);
+        public void Apply(byte color, byte hat, byte trail) => _cosmetics?.Apply(color, hat, trail);
 
         private void Update()
         {

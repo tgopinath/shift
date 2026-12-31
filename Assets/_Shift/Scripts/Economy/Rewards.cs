@@ -15,6 +15,10 @@ namespace Shift.Economy
         public int Objectives;
         /// <summary>Taunts this hider played (only the first few earn points).</summary>
         public int Taunts;
+        /// <summary>Shelters this hider built (counts towards play unlocks; no XP).</summary>
+        public int Shelters;
+        /// <summary>Shoves this seeker landed on a hider or a shelter (counts towards play unlocks; no XP).</summary>
+        public int Shoves;
     }
 
     [Serializable]
@@ -70,6 +74,14 @@ namespace Shift.Economy
         public const int MaxLevel = 99;
 
         public static int XpToNext(int level) => level >= MaxLevel ? int.MaxValue : 200 + 100 * (Math.Max(1, level) - 1);
+
+        /// <summary>The level and progress a total XP amount gives (cloud merge recomputes from the total).</summary>
+        public static void FromTotalXp(int total, out int level, out int xpIntoLevel)
+        {
+            level = 1;
+            xpIntoLevel = 0;
+            AddXp(ref level, ref xpIntoLevel, Math.Max(0, total));
+        }
 
         /// <summary>Adds XP and returns how many levels were gained.</summary>
         public static int AddXp(ref int level, ref int xpIntoLevel, int gained)

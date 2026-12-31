@@ -80,6 +80,7 @@ namespace Shift.UI
         private void OnDestroy()
         {
             if (_progress != null) _progress.Changed -= RefreshAll;
+            if (_cloud != null) _cloud.Changed -= OnCloudChanged;
             if (_preview != null) Destroy(_preview.gameObject);
         }
 
@@ -336,7 +337,7 @@ namespace Shift.UI
             _homeLevel.text = $"Level {p.Level}   ·   {p.XpIntoLevel} / {Levels.XpToNext(p.Level)} XP";
             _homeXp.fillAmount = Mathf.Clamp01(p.XpIntoLevel / (float)Levels.XpToNext(p.Level));
             _homeCoins.text = $"{p.Coins} coins";
-            if (_preview != null) _preview.Apply(p.EquippedColor, p.EquippedHat);
+            if (_preview != null) _preview.Apply(p.EquippedColor, p.EquippedHat, p.EquippedTrail);
         }
 
         // ---------------- play / matchmaking / rooms ----------------
@@ -523,56 +524,179 @@ namespace Shift.UI
 
         // ---------------- character / inventory ----------------
 
-        private RectTransform _colorRow, _hatRow;
+        private static readonly CosmeticSlot[] Slots = { CosmeticSlot.Color, CosmeticSlot.Hat, CosmeticSlot.Trail, CosmeticSlot.Emote };
+        private static readonly string[] SlotNames = { "Colour", "Hat", "Trail", "Emote" };
+        private CosmeticSlot _charSlot = CosmeticSlot.Color, _shopSlot = CosmeticSlot.Color;
+        private RectTransform _charGrid, _charTabs, _shopTabs;
+        private Text _charHint, _cloudStatus;
+        private Button _cloudLink, _cloudSync;
+        private Image _cloudDot;
+        private Shift.Cloud.ICloudSync _cloud;
 
         private void BuildCharacter()
         {
             var s = _screens[Screen.Character];
             BackButton(s);
             Title(s, "Character");
-            _charPreviewSlot = At(s, "PreviewSlot", new Vector2(-450, -30), new Vector2(520, 700));
-            Body(s, "ColorsLabel", "Colour", new Vector2(380, 270), new Vector2(700, 50), 34, TextAnchor.MiddleLeft, UiTheme.TextDim);
-            _colorRow = At(s, "Colors", new Vector2(380, 150), new Vector2(760, 180));
-            Body(s, "HatsLabel", "Hat", new Vector2(380, -20), new Vector2(700, 50), 34, TextAnchor.MiddleLeft, UiTheme.TextDim);
-            _hatRow = At(s, "Hats", new Vector2(380, -120), new Vector2(760, 120));
-            Body(s, "Shop", "Locked items can be bought in the Inventory.", new Vector2(380, -260), new Vector2(760, 50), 26, TextAnchor.MiddleCenter, UiTheme.TextDim);
+            _charPreviewSlot = At(s, "PreviewSlot", new Vector2(-520, -30), new Vector2(480, 660));
+            _charTabs = At(s, "Tabs", new Vector2(300, 300), new Vector2(1000, 80));
+            _charGrid = At(s, "Items", new Vector2(300, 40), new Vector2(1000, 420));
+            _charHint = Body(s, "Hint", "", new Vector2(300, -190), new Vector2(1000, 44), 26, TextAnchor.MiddleCenter, UiTheme.TextDim);
+            BuildCloudCard(s, new Vector2(300, -330));
+        }
+
+        /// <summary>Where the profile is saved: status line, Sync now, Link Google.</summary>
+        private void BuildCloudCard(Transform screen, Vector2 pos)
+        {
+            var card = Card(screen, "Cloud", pos, new Vector2(1000, 150)).transform;
+            var dot = At(card, "Dot", new Vector2(-460, 28), new Vector2(26, 26));
+            _cloudDot = UiFactory.Image(dot, UiTheme.TextDim, UiSprites.Circle, false);
+            Body(card, "Heading", "<b>Cloud save</b>  <size=24><color=#9A93B8>Baniantree account · owned items, loadout and progress on every device</color></size>",
+                new Vector2(30, 30), new Vector2(940, 44), 30, TextAnchor.MiddleLeft, UiTheme.Text).rectTransform.anchoredPosition = new Vector2(30, 30);
+            _cloudStatus = Body(card, "Status", "", new Vector2(-170, -30), new Vector2(620, 50), 26, TextAnchor.MiddleLeft, UiTheme.Text);
+            _cloudSync = UiFactory.MenuButton("Sync", card, new Vector2(220, -30), new Vector2(170, 70), "Sync now", () =>
+            {
+                if (_cloud != null) { _cloud.SyncNow(); Toast("Syncing…"); }
+                else Toast("Cloud save is off in this build: progress stays on this device.");
+            }, UiTheme.PurpleLight);
+            _cloudSync.GetComponentInChildren<Text>().fontSize = 26;
+            _cloudLink = UiFactory.MenuButton("Link", card, new Vector2(400, -30), new Vector2(170, 70), "Link Google", () =>
+            {
+                if (_cloud == null) { Toast("Cloud save is off in this build."); return; }
+                if (!_cloud.IsGuest) { _cloud.SignOut(); Toast("Signed out. This device keeps playing as a guest."); return; }
+                if (!_cloud.CanLinkGoogle) { Toast("Google sign-in is in the Android app. Your guest progress is saved meanwhile."); return; }
+                _cloud.LinkGoogle();
+            }, UiTheme.Orange);
+            _cloudLink.GetComponentInChildren<Text>().fontSize = 26;
+        }
+
+        private void BindCloud()
+        {
+            if (_cloud != null) return;
+            if (Services.TryGet(out _cloud)) _cloud.Changed += OnCloudChanged;
+        }
+
+        private void OnCloudChanged()
+        {
+            if (this == null) return;
+            RefreshCloud();
+        }
+
+        private void RefreshCloud()
+        {
+            BindCloud();
+            if (_cloudStatus == null) return;
+            if (_cloud == null)
+            {
+                _cloudStatus.text = "Off in this build: progress is kept on this device";
+                _cloudDot.color = UiTheme.TextDim;
+                _cloudLink.GetComponentInChildren<Text>().text = "Link Google";
+                return;
+            }
+            _cloudStatus.text = _cloud.StatusText;
+            var st = _cloud.Status;
+            _cloudDot.color = st == Shift.Cloud.CloudStatus.Synced ? new Color(0.35f, 0.85f, 0.5f)
+                : st == Shift.Cloud.CloudStatus.Syncing || st == Shift.Cloud.CloudStatus.SigningIn ? UiTheme.Amber
+                : st == Shift.Cloud.CloudStatus.Offline ? new Color(0.55f, 0.6f, 0.75f) : UiTheme.Danger;
+            _cloudLink.GetComponentInChildren<Text>().text = _cloud.IsGuest ? "Link Google" : "Sign out";
+        }
+
+        private void Tabs(RectTransform row, CosmeticSlot current, Action<CosmeticSlot> pick)
+        {
+            Clear(row);
+            for (int i = 0; i < Slots.Length; i++)
+            {
+                var slot = Slots[i];
+                bool on = slot == current;
+                var b = UiFactory.MenuButton("Tab" + i, row, Vector2.zero, new Vector2(236, 70), SlotNames[i], () => pick(slot),
+                    on ? UiTheme.Orange : new Color(0.25f, 0.22f, 0.35f));
+                var rt = (RectTransform)b.transform;
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 0.5f);
+                rt.anchoredPosition = new Vector2(i * 252, 0);
+                b.GetComponentInChildren<Text>().fontSize = 28;
+            }
+        }
+
+        /// <summary>A small picture of a cosmetic made from shapes (no image files): colour dot, hat chip, trail streak, emote bubble.</summary>
+        private static void Swatch(RectTransform parent, Cosmetic c, Vector2 pos, Vector2 size, bool owned)
+        {
+            var sw = UiFactory.Rect("Swatch", parent, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), pos, size);
+            Color col = c.Color.a == 0f ? new Color(1f, 1f, 1f, 0.1f) : new Color(c.Color.r, c.Color.g, c.Color.b, 1f);
+            if (!owned) col = new Color(col.r * 0.5f, col.g * 0.5f, col.b * 0.5f, col.a);
+            switch (c.Slot)
+            {
+                case CosmeticSlot.Color:
+                    UiFactory.Image(sw, col, UiSprites.Circle, false);
+                    break;
+                case CosmeticSlot.Trail:
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float k = i / 3f;
+                        var bar = UiFactory.Rect("Streak" + i, sw, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(i * size.x * 0.22f, 0), new Vector2(size.x * 0.24f, size.y * (0.7f - 0.15f * i)));
+                        var tint = Color.Lerp(col, new Color(c.Accent.r, c.Accent.g, c.Accent.b, 1f), k);
+                        tint.a = c.Color.a == 0f ? 0.1f : 1f - 0.22f * i;
+                        UiFactory.Image(bar, tint, UiSprites.Rounded, false);
+                    }
+                    break;
+                case CosmeticSlot.Emote:
+                    UiFactory.Image(sw, col, UiSprites.Rounded, false);
+                    UiFactory.Label(sw, string.IsNullOrEmpty(c.Line) ? "Hey!" : c.Line, 18, new Color(0.08f, 0.05f, 0.15f));
+                    break;
+                default:
+                    UiFactory.Image(sw, col, UiSprites.Rounded, false);
+                    if (c.Accent.a > 0f)
+                    {
+                        var band = UiFactory.Rect("Band", sw, new Vector2(0f, 0f), new Vector2(1f, 0.28f), new Vector2(0.5f, 0f), Vector2.zero, Vector2.zero);
+                        UiFactory.Image(band, owned ? c.Accent : c.Accent * 0.5f, UiSprites.Rounded, false);
+                    }
+                    break;
+            }
+        }
+
+        private static string LockText(PlayerProfile p, Cosmetic c)
+        {
+            if (c.IsPlayUnlock) return $"{Mathf.Min(p.StatValue(c.Stat), c.Target)} / {c.Target}";
+            if (c.IsFestivalGift) return SeasonalCalendar.Name(c.Festival) + " gift";
+            if (p.Level < c.MinLevel) return $"Level {c.MinLevel}";
+            return $"{c.Price} coins";
         }
 
         private void RefreshCharacter()
         {
             var p = _progress?.Profile;
-            if (p == null || _colorRow == null) return;
-            Clear(_colorRow);
-            Clear(_hatRow);
+            RefreshCloud();
+            if (p == null || _charGrid == null) return;
+            Tabs(_charTabs, _charSlot, slot => { _charSlot = slot; RefreshCharacter(); });
+            Clear(_charGrid);
             int i = 0;
-            foreach (var c in CosmeticCatalog.InSlot(CosmeticSlot.Color))
+            foreach (var c in CosmeticCatalog.InSlot(_charSlot))
             {
                 byte id = c.Id;
                 bool owned = p.Owns(id);
                 if (c.IsFestivalGift && !owned) continue;
-                var rt = UiFactory.Rect("C" + id, _colorRow, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2((i % 5) * 152, -(i / 5) * 95), new Vector2(140, 80));
-                var img = UiFactory.Image(rt, owned ? c.Color : new Color(c.Color.r * 0.5f, c.Color.g * 0.5f, c.Color.b * 0.5f, 1f), UiSprites.Rounded);
-                var b = rt.gameObject.AddComponent<Button>();
-                b.targetGraphic = img;
-                b.onClick.AddListener(() => { if (_progress.Equip(id)) Toast("Equipped"); else Toast("Buy it in the Inventory first."); });
-                UiFactory.Label(rt, p.EquippedColor == id ? "ON" : owned ? "" : "locked", 26, Color.white);
+                bool equipped = p.IsEquipped(id);
+                var card = UiFactory.Rect("Item" + id, _charGrid, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                    new Vector2((i % 5) * 200, -(i / 5) * 210), new Vector2(188, 198));
+                var bg = UiFactory.Image(card, equipped ? new Color(0.3f, 0.24f, 0.5f) : UiTheme.NavyPanel, UiSprites.Rounded);
+                Swatch(card, c, new Vector2(0, -14), _charSlot == CosmeticSlot.Emote ? new Vector2(160, 70) : new Vector2(90, 90), owned);
+                var name = UiFactory.Rect("Name", card, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 52), new Vector2(184, 40));
+                UiFactory.Label(name, c.Name, 24, owned ? UiTheme.Text : UiTheme.TextDim);
+                var state = UiFactory.Rect("State", card, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 12), new Vector2(184, 36));
+                UiFactory.Label(state, equipped ? "Equipped" : owned ? "Tap to wear" : LockText(p, c), 22, equipped ? UiTheme.Amber : owned ? UiTheme.TextDim : new Color(1f, 0.6f, 0.45f), TextAnchor.MiddleCenter, FontStyle.Normal);
+                var b = card.gameObject.AddComponent<Button>();
+                b.targetGraphic = bg;
+                var cos = c;
+                b.onClick.AddListener(() =>
+                {
+                    if (_progress.Equip(id)) Toast($"{cos.Name} equipped");
+                    else if (cos.IsPlayUnlock) Toast($"{CosmeticCatalog.StatLabel(cos.Stat, cos.Target)} to unlock it ({p.StatValue(cos.Stat)} so far).");
+                    else Toast("Buy it in the Inventory first.");
+                });
                 i++;
             }
-            i = 0;
-            foreach (var h in CosmeticCatalog.InSlot(CosmeticSlot.Hat))
-            {
-                byte id = h.Id;
-                bool owned = p.Owns(id);
-                if (h.IsFestivalGift && !owned) continue;
-                var b = UiFactory.MenuButton("H" + id, _hatRow, Vector2.zero, new Vector2(144, 100), (p.EquippedHat == id ? "> " : "") + h.Name,
-                    () => { if (_progress.Equip(id)) Toast("Equipped"); else Toast("Buy it in the Inventory first."); },
-                    owned ? UiTheme.PurpleLight : new Color(0.25f, 0.22f, 0.35f));
-                var rt = (RectTransform)b.transform;
-                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 0.5f);
-                rt.anchoredPosition = new Vector2(i * 152, 0);
-                b.GetComponentInChildren<Text>().fontSize = 22;
-                i++;
-            }
+            _charHint.text = _charSlot == CosmeticSlot.Trail ? "Trails show while you run as a person, never while disguised."
+                : _charSlot == CosmeticSlot.Emote ? "Your emote is the line over your head when you taunt or land a shove."
+                : "New items unlock by playing: catch, survive, escape, build shelters, land shoves.";
         }
 
         private RectTransform _shopGrid;
@@ -584,47 +708,65 @@ namespace Shift.UI
             BackButton(s);
             Title(s, "Inventory");
             _shopCoins = Body(s, "Coins", "", new Vector2(0, 330), new Vector2(800, 60), 40, TextAnchor.MiddleCenter, UiTheme.Amber);
-            _shopGrid = At(s, "Grid", new Vector2(0, -60), new Vector2(1544, 640));
+            _shopTabs = At(s, "Tabs", new Vector2(0, 245), new Vector2(1000, 80));
+            _shopGrid = At(s, "Grid", new Vector2(0, -110), new Vector2(1544, 620));
         }
 
         private void RefreshInventory()
         {
             var p = _progress?.Profile;
             if (p == null || _shopGrid == null) return;
-            _shopCoins.text = $"{p.Coins} coins   ·   level {p.Level}";
+            int owned = 0;
+            foreach (var x in CosmeticCatalog.All) if (p.Owns(x.Id)) owned++;
+            _shopCoins.text = $"{p.Coins} coins   ·   level {p.Level}   ·   {owned} / {CosmeticCatalog.All.Length} owned";
+            Tabs(_shopTabs, _shopSlot, slot => { _shopSlot = slot; RefreshInventory(); });
             Clear(_shopGrid);
             int i = 0;
-            foreach (var c in CosmeticCatalog.All)
+            foreach (var c in CosmeticCatalog.InSlot(_shopSlot))
             {
                 byte id = c.Id;
-                bool owned = p.Owns(id), equipped = p.EquippedColor == id || p.EquippedHat == id, locked = p.Level < c.MinLevel;
-                bool gift = c.IsFestivalGift && !owned;
+                bool own = p.Owns(id), equipped = p.IsEquipped(id), locked = p.Level < c.MinLevel;
+                bool gift = c.IsFestivalGift && !own;
+                bool earn = c.IsPlayUnlock && !own;
                 var card = UiFactory.Rect("Item" + id, _shopGrid, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2((i % 7) * 222, -(i / 7) * 320), new Vector2(210, 300));
+                    new Vector2((i % 7) * 222, -(i / 7) * 310), new Vector2(210, 296));
                 UiFactory.Image(card, UiTheme.NavyPanel, UiSprites.Rounded);
-                var sw = UiFactory.Rect("Swatch", card, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -20), new Vector2(120, 120));
-                UiFactory.Image(sw, c.Slot == CosmeticSlot.Hat && c.Color.a == 0f ? new Color(1f, 1f, 1f, 0.1f) : c.Color, c.Slot == CosmeticSlot.Color ? UiSprites.Circle : UiSprites.Rounded, false);
+                Swatch(card, c, new Vector2(0, -20), c.Slot == CosmeticSlot.Emote ? new Vector2(180, 80) : new Vector2(120, 120), own);
                 var name = UiFactory.Rect("Name", card, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -150), new Vector2(230, 44));
-                UiFactory.Label(name, c.Name, 28, UiTheme.Text);
-                string label = equipped ? "Equipped" : owned ? "Equip" : gift ? SeasonalCalendar.Name(c.Festival) + " gift" : locked ? $"Level {c.MinLevel}" : $"{c.Price} coins";
-                var b = UiFactory.MenuButton("Act", card, Vector2.zero, new Vector2(190, 74), label, () =>
+                UiFactory.Label(name, c.Name, 26, UiTheme.Text);
+                if (earn)
                 {
-                    if (owned) { _progress.Equip(id); return; }
+                    var how = UiFactory.Rect("How", card, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -190), new Vector2(200, 34));
+                    UiFactory.Label(how, CosmeticCatalog.StatLabel(c.Stat, c.Target), 20, UiTheme.TextDim, TextAnchor.MiddleCenter, FontStyle.Normal);
+                    var bar = UiFactory.Rect("Progress", card, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 66), new Vector2(170, 14));
+                    UiFactory.Image(bar, new Color(1f, 1f, 1f, 0.12f), UiSprites.Rounded, false);
+                    var fill = UiFactory.Stretch("Fill", bar);
+                    var fi = UiFactory.Image(fill, UiTheme.Amber, UiSprites.Rounded, false);
+                    fi.type = Image.Type.Filled;
+                    fi.fillMethod = Image.FillMethod.Horizontal;
+                    fi.fillAmount = Mathf.Clamp01(p.StatValue(c.Stat) / (float)c.Target);
+                }
+                string label = equipped ? "Equipped" : own ? "Equip" : earn ? LockText(p, c) : gift ? SeasonalCalendar.Name(c.Festival) + " gift" : locked ? $"Level {c.MinLevel}" : $"{c.Price} coins";
+                var cos = c;
+                var b = UiFactory.MenuButton("Act", card, Vector2.zero, new Vector2(190, 60), label, () =>
+                {
+                    if (own) { _progress.Equip(id); return; }
+                    if (earn) { Toast($"Earned by play: {CosmeticCatalog.StatLabel(cos.Stat, cos.Target).ToLowerInvariant()}."); return; }
                     if (gift)
                     {
-                        if (SeasonalTheme.Today == c.Festival && _progress.ClaimFestivalGift()) Toast($"{c.Name} is yours!");
-                        else Toast($"A free gift during {SeasonalCalendar.Name(c.Festival)}. Come back then!");
+                        if (SeasonalTheme.Today == cos.Festival && _progress.ClaimFestivalGift()) Toast($"{cos.Name} is yours!");
+                        else Toast($"A free gift during {SeasonalCalendar.Name(cos.Festival)}. Come back then!");
                         return;
                     }
                     var r = _progress.Buy(id);
-                    Toast(r == PlayerProfile.BuyResult.Ok ? $"Bought {c.Name}!" : r == PlayerProfile.BuyResult.NotEnoughCoins ? "Not enough coins yet. Play a match!"
-                        : r == PlayerProfile.BuyResult.LevelTooLow ? $"Reach level {c.MinLevel} to unlock it." : "Can't buy that.");
-                }, equipped ? new Color(0.25f, 0.5f, 0.4f) : owned ? UiTheme.PurpleLight : gift ? new Color(0.55f, 0.25f, 0.4f) : locked ? new Color(0.3f, 0.28f, 0.4f) : UiTheme.Orange);
+                    Toast(r == PlayerProfile.BuyResult.Ok ? $"Bought {cos.Name}!" : r == PlayerProfile.BuyResult.NotEnoughCoins ? "Not enough coins yet. Play a match!"
+                        : r == PlayerProfile.BuyResult.LevelTooLow ? $"Reach level {cos.MinLevel} to unlock it." : "Can't buy that.");
+                }, equipped ? new Color(0.25f, 0.5f, 0.4f) : own ? UiTheme.PurpleLight : earn ? new Color(0.3f, 0.28f, 0.4f) : gift ? new Color(0.55f, 0.25f, 0.4f) : locked ? new Color(0.3f, 0.28f, 0.4f) : UiTheme.Orange);
                 var brt = (RectTransform)b.transform;
                 brt.anchorMin = brt.anchorMax = new Vector2(0.5f, 0f);
-                brt.anchoredPosition = new Vector2(0, 50);
+                brt.anchoredPosition = new Vector2(0, 30);
                 b.interactable = !equipped;
-                b.GetComponentInChildren<Text>().fontSize = 26;
+                b.GetComponentInChildren<Text>().fontSize = 24;
                 i++;
             }
         }
@@ -682,7 +824,7 @@ namespace Shift.UI
                 $"Matches played <b>{p.MatchesPlayed}</b>    won <b>{p.MatchesWon}</b>    ({p.WinRate:P0})\n" +
                 $"Hiders caught <b>{p.HidersCaptured}</b>\n" +
                 $"Survived as hider <b>{p.Survivals}</b>    escaped <b>{p.Escapes}</b>\n" +
-                $"Objectives completed <b>{p.ObjectivesCompleted}</b>\n" +
+                $"Objectives completed <b>{p.ObjectivesCompleted}</b>    shelters built <b>{p.SheltersBuilt}</b>    shoves landed <b>{p.ShovesLanded}</b>\n" +
                 $"Cosmetics owned <b>{p.Owned.Count}</b> / {CosmeticCatalog.All.Length}";
         }
 

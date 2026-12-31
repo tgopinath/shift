@@ -18,7 +18,8 @@
     "Shift.Abilities",
     "Shift.Audio",
     "Shift.Economy",
-    "Shift.Bots"
+    "Shift.Bots",
+    "Shift.Cloud"
   ],
   "includePlatforms": [
     "Editor"

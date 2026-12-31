@@ -76,10 +76,8 @@ namespace Shift.Economy
                 }
                 var p = JsonUtility.FromJson<PlayerProfile>(env.json);
                 if (p == null) return null;
-                p.Owned ??= new List<byte>();
-                p.RecentMatches ??= new List<string>();
-                foreach (var c in CosmeticCatalog.All) if (c.Price == 0 && !p.Owns(c.Id)) p.Owned.Add(c.Id);
-                if (p.Level < 1) p.Level = 1;
+                p.EnsureStarterItems();
+                p.UnlockEarned();
                 return p;
             }
             catch (Exception e)
@@ -109,6 +107,8 @@ namespace Shift.Economy
         /// <summary>Gives today's festival gift (once). False if no festival is on or it's already owned.</summary>
         bool ClaimFestivalGift();
         bool IsTrustedBackend { get; }
+        /// <summary>Takes a save merged with the cloud copy (see <see cref="CloudSave.Merge"/>). True if anything changed.</summary>
+        bool ApplyCloud(CloudSaveData merged);
     }
 
     public sealed class LocalProgressionService : IProgressionService
@@ -135,22 +135,33 @@ namespace Shift.Economy
         public PlayerProfile.BuyResult Buy(byte id)
         {
             var r = Profile.Buy(id);
-            if (r == PlayerProfile.BuyResult.Ok) { Profile.Equip(id); Commit(); }
+            if (r == PlayerProfile.BuyResult.Ok) { Profile.Equip(id); Profile.EquipChangedAt = Now; Commit(); }
             return r;
         }
 
         public bool Equip(byte id)
         {
             bool ok = Profile.Equip(id);
-            if (ok) Commit();
+            if (ok) { Profile.EquipChangedAt = Now; Commit(); }
             return ok;
         }
+
+        public bool ApplyCloud(CloudSaveData merged)
+        {
+            if (!CloudSave.ApplyTo(Profile, merged)) return false;
+            if (!string.IsNullOrEmpty(Profile.DisplayName)) Shift.SaveSystem.LocalProfile.DisplayName = Profile.DisplayName;
+            _store.Save(Profile);
+            Changed?.Invoke();
+            return true;
+        }
+
+        private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         public bool ClaimFestivalGift()
         {
             var f = Shift.Core.SeasonalTheme.Today;
             if (f == Shift.Core.Festival.None || !Profile.ClaimFestivalGift(f)) return false;
-            if (CosmeticCatalog.TryGetFestivalGift(f, out var c)) Profile.Equip(c.Id);
+            if (CosmeticCatalog.TryGetFestivalGift(f, out var c)) { Profile.Equip(c.Id); Profile.EquipChangedAt = Now; }
             Commit();
             return true;
         }
@@ -159,11 +170,13 @@ namespace Shift.Economy
         {
             Profile.DisplayName = Shift.SaveSystem.LocalProfile.Sanitize(name);
             Shift.SaveSystem.LocalProfile.DisplayName = Profile.DisplayName;
+            Profile.NameChangedAt = Now;
             Commit();
         }
 
         private void Commit()
         {
+            Profile.ChangedAt = Now;
             _store.Save(Profile);
             Changed?.Invoke();
         }

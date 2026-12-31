@@ -13,7 +13,8 @@
     "Unity.InputSystem",
     "UnityEngine.UI",
     "Shift.Economy",
-    "Shift.Abilities"
+    "Shift.Abilities",
+    "Shift.Cloud"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],
