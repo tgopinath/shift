@@ -80,10 +80,14 @@ namespace Shift.Economy
 
         private Transform _human;
         private bool _trailShown = true;
+        private Vector3 _lastPos;
 
         private void LateUpdate()
         {
             if (_trail == null) return;
+            // A teleport (spawn, rescue) would draw a ribbon across the map: start a fresh trail instead.
+            if ((transform.position - _lastPos).sqrMagnitude > 4f) _trail.Clear();
+            _lastPos = transform.position;
             if (_human == null) _human = transform.Find("HumanVisual");
             // Only a visible person leaves a trail: a disguised hider (a prop) or a caught player never does.
             bool show = _human == null || _human.gameObject.activeInHierarchy;

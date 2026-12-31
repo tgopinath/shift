@@ -17,6 +17,7 @@ namespace Shift.Movement
         private Vector3 _horizontalVelocity;
         private float _verticalVelocity;
         private float _timeSinceGrounded = 10f;
+        private Vector3 _push;
 
         public int Order => 100;
         public MovementSettings Settings => settings;
@@ -27,6 +28,10 @@ namespace Shift.Movement
         /// <summary>Temporary boost from abilities (Speed Boost), on top of the disguise multiplier.</summary>
         public float BonusMultiplier { get; set; } = 1f;
         public bool CanJump { get; set; } = true;
+        /// <summary>How fast an outside push (a seeker's shove) dies away, m/s².</summary>
+        public float PushDecay { get; set; } = 14f;
+        /// <summary>Velocity from an outside push, on top of the player's own movement.</summary>
+        public Vector3 Push => _push;
         /// <summary>When true the body turns to face the move direction; disguised players keep their chosen facing.</summary>
         public bool FaceMoveDirection { get; set; } = true;
 
@@ -69,7 +74,8 @@ namespace Shift.Movement
             }
             _verticalVelocity = Mathf.Max(_verticalVelocity - settings.gravity * dt, -settings.maxFallSpeed);
 
-            var flags = _cc.Move((_horizontalVelocity + Vector3.up * _verticalVelocity) * dt);
+            var flags = _cc.Move((_horizontalVelocity + _push + Vector3.up * _verticalVelocity) * dt);
+            _push = Vector3.MoveTowards(_push, Vector3.zero, PushDecay * dt);
             if ((flags & CollisionFlags.Above) != 0 && _verticalVelocity > 0f) _verticalVelocity = 0f;
 
             IsGrounded = _cc.isGrounded;
@@ -90,6 +96,7 @@ namespace Shift.Movement
             public Vector3 HorizontalVelocity;
             public float VerticalVelocity;
             public float TimeSinceGrounded;
+            public Vector3 Push;
         }
 
         public State GetState() => new State
@@ -97,6 +104,7 @@ namespace Shift.Movement
             HorizontalVelocity = _horizontalVelocity,
             VerticalVelocity = _verticalVelocity,
             TimeSinceGrounded = _timeSinceGrounded,
+            Push = _push,
         };
 
         public void SetState(in State s)
@@ -104,6 +112,14 @@ namespace Shift.Movement
             _horizontalVelocity = s.HorizontalVelocity;
             _verticalVelocity = s.VerticalVelocity;
             _timeSinceGrounded = s.TimeSinceGrounded;
+            _push = s.Push;
+        }
+
+        /// <summary>Knocks the player along <paramref name="velocity"/> (flat); it slows to a stop on its own.</summary>
+        public void AddPush(Vector3 velocity)
+        {
+            velocity.y = 0f;
+            _push = velocity;
         }
 
         public void SetBodyShape(float radius, float height)
@@ -125,6 +141,7 @@ namespace Shift.Movement
             _cc.enabled = true;
             _horizontalVelocity = Vector3.zero;
             _verticalVelocity = 0f;
+            _push = Vector3.zero;
         }
     }
 }

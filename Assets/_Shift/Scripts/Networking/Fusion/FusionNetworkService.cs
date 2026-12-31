@@ -28,7 +28,7 @@ namespace Shift.Networking.Fusion
         /// (NetworkPlayer.MapVote) and the host moving the room between maps. Bump it whenever
         /// networked state or the scene list changes in a way older builds can't follow.
         /// </summary>
-        public const string ProtocolVersion = "maps1";
+        public const string ProtocolVersion = "shelter1";
 
         private NetworkContent _content;
         private NetworkRunner _runner;
@@ -454,6 +454,41 @@ namespace Shift.Networking.Fusion
         {
             var p = LocalPlayer();
             if (p != null && CanPaint) p.RPC_RequestPaint();
+        }
+
+        public bool CanBuildShelter
+        {
+            get
+            {
+                var p = LocalPlayer();
+                return p != null && SessionState.Instance != null && ShelterRules.CanBuild(p.Team, SessionState.Instance.Match, p.IsOut, p.SheltersUsed);
+            }
+        }
+
+        public int ShelterCharges => LocalPlayer() is NetworkPlayer p ? ShelterRules.ChargesLeft(p.SheltersUsed) : 0;
+        public float ShelterReady01 => Readiness(p => p.ShelterReadyTick, () => ShelterRules.CooldownSeconds);
+
+        public void BuildShelter()
+        {
+            var p = LocalPlayer();
+            if (p != null && CanBuildShelter) p.RPC_RequestShelter();
+        }
+
+        public bool CanShove
+        {
+            get
+            {
+                var p = LocalPlayer();
+                return p != null && SessionState.Instance != null && ShoveRules.CanShove(p.Team, SessionState.Instance.Match, p.IsOut);
+            }
+        }
+
+        public float ShoveReady01 => Readiness(p => p.ShoveReadyTick, () => ShoveRules.CooldownSeconds);
+
+        public void Shove()
+        {
+            var p = LocalPlayer();
+            if (p != null && CanShove) p.RPC_RequestShove();
         }
 
         public void SendChat(byte messageId)

@@ -193,6 +193,7 @@ namespace Shift.Networking.Fusion
                 {
                     Team = p.Team, Won = won, Captured = p.Captured, Escaped = p.Escaped,
                     Captures = p.Captures, Objectives = p.ObjectivesThisMatch, Taunts = p.TauntsThisMatch,
+                    Shelters = p.SheltersUsed, Shoves = p.ShovesThisMatch,
                 };
                 var reward = Shift.Economy.RewardRules.For(perf);
                 p.HostSendReward(matchId, perf, reward);

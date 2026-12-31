@@ -64,6 +64,8 @@ namespace Shift.Bots
         private int _shrineMask;
 
         public static SoloMatch Instance { get; private set; }
+        /// <summary>Tests: stop the bots thinking (they keep their bodies and the rules still apply).</summary>
+        public bool BotsPaused { get; set; }
         /// <summary>Phase lengths for the next solo match (tests); null = the normal solo rules.</summary>
         public static MatchRules RulesOverride { get; set; }
         public IReadOnlyList<SoloActor> Actors => _actors;
@@ -76,6 +78,16 @@ namespace Shift.Bots
         public System.Random Random => _rng;
         /// <summary>Raised when a hider taunts (bots hear it): position.</summary>
         public event Action<Vector3> TauntHeard;
+        /// <summary>Raised when a shelter goes up (it's loud): where.</summary>
+        public event Action<Vector3> ShelterHeard;
+        /// <summary>Shelters built and shoves landed in this solo session, by bots and the player (tests).</summary>
+        public int SheltersBuiltTotal { get; private set; }
+        public int ShovesLandedTotal { get; private set; }
+        public int ShovesTriedTotal { get; private set; }
+        /// <summary>Why the last shelter request was refused (tests and debugging).</summary>
+        public string LastShelterRefusal { get; private set; } = string.Empty;
+        /// <summary>Shelter attempts by anyone (tests).</summary>
+        public int ShelterAttempts { get; private set; }
         public event Action<ChatLine> ChatReceived;
 
         private void Awake()
@@ -136,6 +148,8 @@ namespace Shift.Bots
             MapNet.Authority = this;
 
             _local = MakeActor(player, LocalProfile.DisplayName, true, null);
+            if (Services.TryGet<IProgressionService>(out var prog) && CosmeticCatalog.TryGet(prog.Profile.EquippedEmote, out var emote))
+                _local.EmoteLine = emote.Line;
             _fxMaterial = _local.Disguise != null ? _local.Disguise.PuffMaterial : null;
             _filter = new RoleInputFilter(player.InputSource, this);
             player.SetInputSource(_filter);
@@ -156,7 +170,8 @@ namespace Shift.Bots
                 root.SetLook(brain.Look);
                 root.InputEnabled = true;
                 var cos = go.GetComponent<CosmeticApplier>() ?? go.AddComponent<CosmeticApplier>();
-                cos.Apply((byte)(1 + (i + nameOffset) % 8), (byte)(20 + _rng.Next(4)));
+                cos.Apply((byte)(1 + (i + nameOffset) % 8), (byte)(20 + _rng.Next(4)), _rng.NextDouble() < 0.4 ? (byte)(31 + _rng.Next(5)) : CosmeticCatalog.DefaultTrail);
+                if (_rng.NextDouble() < 0.4 && CosmeticCatalog.TryGet((byte)(51 + _rng.Next(5)), out var botEmote)) actor.EmoteLine = botEmote.Line;
             }
 
             LocalMatch.View = this;
@@ -202,6 +217,9 @@ namespace Shift.Bots
                 a.Captured = a.Escaped = false;
                 a.Captures = a.Taunts = a.Objectives = 0;
                 a.TauntReadyTick = a.PaintReadyTick = a.AbilityReadyTick = a.CaptureReadyTick = 0;
+                a.ShelterReadyTick = a.ShoveReadyTick = a.ShoveImmuneUntilTick = 0;
+                a.SheltersUsed = a.Shoves = 0;
+                a.Shelter = null;
                 a.BoostUntil = 0f;
                 a.LastSuspiciousTick = int.MinValue / 2;
                 SpawnPose(i, out var pos, out var rot);
@@ -216,6 +234,7 @@ namespace Shift.Bots
             }
 
             _shrineMask = 0;
+            Shelter.CollapseAll();
             if (_director != null)
             {
                 _director.ResetAll();
@@ -284,7 +303,7 @@ namespace Shift.Bots
             _machine.Tick(tick, Count());
             if (_machine.Phase != before) OnPhaseChanged(_machine.Phase);
             RunMapEvents(tick);
-            foreach (var a in _actors) if (a.Brain != null && !a.IsOut) a.Brain.Think(tick);
+            if (!BotsPaused) foreach (var a in _actors) if (a.Brain != null && !a.IsOut) a.Brain.Think(tick);
 
             if (_machine.Phase == MatchPhase.Results && !_rewarded) GrantReward();
             if (_machine.IsResultsOver(tick)) StartRound();
@@ -360,22 +379,29 @@ namespace Shift.Bots
         private void GrantReward()
         {
             _rewarded = true;
+            _lastReward = string.Empty;
             var perf = new MatchPerformance
             {
                 Team = _local.Team, Won = Won(_local), Captured = _local.Captured, Escaped = _local.Escaped,
                 Captures = _local.Captures, Objectives = _local.Objectives, Taunts = _local.Taunts,
+                Shelters = _local.SheltersUsed, Shoves = _local.Shoves,
             };
             var reward = RewardRules.For(perf);
             int ups = -1;
             try
             {
-                if (Services.TryGet<IProgressionService>(out var prog)) ups = prog.ApplyGrant($"solo:{Guid.NewGuid():N}", perf, reward);
+                if (Services.TryGet<IProgressionService>(out var prog))
+                {
+                    ups = prog.ApplyGrant($"solo:{Guid.NewGuid():N}", perf, reward);
+                    foreach (var id in prog.Profile.LastUnlocked)
+                        if (CosmeticCatalog.TryGet(id, out var unlocked)) _lastReward += $"   ·   Unlocked {unlocked.Name}!";
+                }
             }
             catch (Exception e)
             {
                 Debug.LogWarning($"[SHIFT] Solo reward not stored: {e.Message}");
             }
-            _lastReward = reward + (ups > 0 ? "   ·   Level up!" : string.Empty);
+            _lastReward = reward + (ups > 0 ? "   ·   Level up!" : string.Empty) + _lastReward;
         }
 
         // ---------------- capture ----------------
@@ -427,7 +453,7 @@ namespace Shift.Bots
         }
 
         /// <summary>A bot grabs at a hider (or at a plain prop when target is null: a wrong guess).</summary>
-        internal bool BotGrab(SoloActor seeker, SoloActor target, Vector3 at)
+        public bool BotGrab(SoloActor seeker, SoloActor target, Vector3 at)
         {
             int tick = Tick;
             if (!CanCatch(seeker, tick)) return false;
@@ -448,6 +474,7 @@ namespace Shift.Bots
         {
             target.Captured = true;
             seeker.Captures++;
+            target.Brain?.OnOut();
             ProceduralSfx.PlayAt(ProceduralSfx.Thud, target.Position, 1f);
             ProceduralSfx.PlayAt(ProceduralSfx.Chime, target.Position, 0.6f);
             RemoveFromField(target);
@@ -566,7 +593,8 @@ namespace Shift.Bots
             a.Taunts++;
             a.LastSuspiciousTick = tick;
             a.LastSuspiciousPosition = a.Position;
-            TauntEffect.Play(a.Position, TauntRules.Emote((byte)_rng.Next(TauntRules.EmoteCount)), TauntRules.RevealSeconds, TauntRules.SoundRange, _fxMaterial);
+            string line = !string.IsNullOrEmpty(a.EmoteLine) ? a.EmoteLine : TauntRules.Emote((byte)_rng.Next(TauntRules.EmoteCount));
+            TauntEffect.Play(a.Position, line, TauntRules.RevealSeconds, TauntRules.SoundRange, _fxMaterial);
             if (a.IsLocal)
                 a.Root.Say(a.Taunts <= TauntRules.MaxRewardedPerMatch ? $"Taunt! +{RewardRules.TauntXp} XP" : "Taunt! (no more points this match)");
             TauntHeard?.Invoke(a.Position);
@@ -584,6 +612,92 @@ namespace Shift.Bots
             ProceduralSfx.PlayAt(ProceduralSfx.Scrape, a.Position, 0.5f, 1.4f, 8f);
             if (a.IsLocal) a.Root.Say("Painted to match the ground");
             return true;
+        }
+
+        // ---------------- shelters and shoves (IMatchActions) ----------------
+
+        public bool CanBuildShelter => _local != null && ShelterRules.CanBuild(_local.Team, Phase, _local.IsOut, _local.SheltersUsed);
+        public int ShelterCharges => _local != null ? ShelterRules.ChargesLeft(_local.SheltersUsed) : 0;
+        public float ShelterReady01 => Ready01(_local?.ShelterReadyTick ?? 0, ShelterRules.CooldownSeconds);
+        public bool CanShove => _local != null && ShoveRules.CanShove(_local.Team, Phase, _local.IsOut);
+        public float ShoveReady01 => Ready01(_local?.ShoveReadyTick ?? 0, ShoveRules.CooldownSeconds);
+
+        public void BuildShelter() => TryBuildShelter(_local, AimYaw(_local));
+        public void Shove() => TryShove(_local, AimYaw(_local));
+
+        /// <summary>The player faces where the camera looks; bots face where their body points.</summary>
+        public float AimYaw(SoloActor a)
+        {
+            if (a == null) return 0f;
+            if (a.IsLocal && a.Root.Look != null && !(a.Root.Look is BotLook)) return a.Root.Look.Yaw;
+            return a.Root.transform.eulerAngles.y;
+        }
+
+        private static readonly int[] Picked = new int[ShelterRules.MaxProps];
+        private static readonly List<DisguiseProp> Chosen = new List<DisguiseProp>();
+
+        /// <summary>A hider stacks nearby props into a wall facing <paramref name="yaw"/>. Same rules as the online host.</summary>
+        public bool TryBuildShelter(SoloActor a, float yaw)
+        {
+            int tick = Tick;
+            ShelterAttempts++;
+            if (a == null || !ShelterRules.CanBuild(a.Team, Phase, a.IsOut, a.SheltersUsed)) { LastShelterRefusal = "rules"; return false; }
+            if (tick < a.ShelterReadyTick) { LastShelterRefusal = "cooldown"; if (a.IsLocal) a.Root.Say("Shelter is cooling down"); return false; }
+            if (a.Shelter != null && a.Shelter.IsStanding) { LastShelterRefusal = "standing"; if (a.IsLocal) a.Root.Say("Your shelter is still up"); return false; }
+            PropRegistry.Snapshot(out var positions, out var free);
+            int n = ShelterRules.PickProps(a.Position, positions, free, Picked);
+            if (n == 0) { LastShelterRefusal = "no props"; if (a.IsLocal) a.Root.Say("Not enough props nearby to build with"); return false; }
+            Chosen.Clear();
+            for (int i = 0; i < n; i++) Chosen.Add(PropRegistry.Get(Picked[i]));
+            if (!Shelter.TryPlace(a.Position, yaw, Chosen, a.Root.gameObject, out var center)) { LastShelterRefusal = "no room"; if (a.IsLocal) a.Root.Say("No room for a shelter here"); return false; }
+
+            a.Shelter = Shelter.Build(center, yaw, Chosen, a.Disguise != null ? a.Disguise.Catalog : null, ShelterRules.DurationSeconds, _actors.IndexOf(a), _fxMaterial);
+            a.SheltersUsed++;
+            a.ShelterReadyTick = tick + Ticks.FromSeconds(ShelterRules.CooldownSeconds, TickRate);
+            a.LastSuspiciousTick = tick; // building is loud: scanners and bots pick it up
+            a.LastSuspiciousPosition = a.Position;
+            SheltersBuiltTotal++;
+            if (a.IsLocal) a.Root.Say($"Shelter up! {ShelterRules.ChargesLeft(a.SheltersUsed)} left");
+            ShelterHeard?.Invoke(center);
+            return true;
+        }
+
+        /// <summary>A seeker shoves what's right in front: hiders get knocked back, shelters fall down.</summary>
+        public bool TryShove(SoloActor seeker, float yaw)
+        {
+            int tick = Tick;
+            if (seeker == null || !ShoveRules.CanShove(seeker.Team, Phase, seeker.IsOut)) return false;
+            if (tick < seeker.ShoveReadyTick) { if (seeker.IsLocal) seeker.Root.Say("Shove is cooling down"); return false; }
+            seeker.ShoveReadyTick = tick + Ticks.FromSeconds(ShoveRules.CooldownSeconds, TickRate);
+            ShovesTriedTotal++;
+            if (seeker.Animator != null) seeker.Animator.PlayCapture();
+
+            int landed = 0;
+            Vector3 eye = seeker.Position + Vector3.up * 1.2f;
+            foreach (var h in _actors)
+            {
+                if (h == seeker || !h.IsActiveHider || tick < h.ShoveImmuneUntilTick) continue;
+                if (!ShoveRules.InCone(seeker.Position, yaw, h.Position)) continue;
+                if (!HasLineOfSight(eye, h.Position + Vector3.up * 0.5f)) continue; // not through walls (or shelters)
+                h.Motor.AddPush(ShoveRules.Knockback(seeker.Position, yaw, h.Position));
+                h.ShoveImmuneUntilTick = tick + Ticks.FromSeconds(ShoveRules.ImmunitySeconds, TickRate);
+                h.LastSuspiciousTick = tick;
+                h.LastSuspiciousPosition = h.Position;
+                if (h.IsLocal) h.Root.Say("Shoved!");
+                landed++;
+            }
+            for (int i = Shelter.Active.Count - 1; i >= 0; i--)
+            {
+                var s = Shelter.Active[i];
+                if (s == null || !s.IsStanding) continue;
+                if (!ShoveRules.InCone(seeker.Position, yaw, s.Center, ShoveRules.Range + ShelterRules.WallWidth * 0.5f)) continue;
+                s.Collapse(knocked: true);
+                landed++;
+            }
+            if (landed > 0) { seeker.Shoves++; ShovesLandedTotal++; }
+            ShoveFx.Play(seeker.Position, yaw, landed > 0, _fxMaterial, seeker.EmoteLine);
+            if (seeker.IsLocal && landed == 0) seeker.Root.Say("Shoved the air");
+            return landed > 0;
         }
 
         // ---------------- quick chat ----------------

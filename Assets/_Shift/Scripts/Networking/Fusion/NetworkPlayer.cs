@@ -50,11 +50,31 @@ namespace Shift.Networking.Fusion
         [Networked] public int PaintRgb { get; set; }
         /// <summary>The map this player votes to play next (MapCatalog ID, 0 = no vote). Protocol "maps1".</summary>
         [Networked] public byte MapVote { get; set; }
+        // Protocol "shelter1": trail and emote cosmetics, shelters and shoves.
+        [Networked] public byte TrailId { get; set; }
+        [Networked] public byte EmoteId { get; set; }
+        [Networked] public int ShelterReadyTick { get; set; }
+        [Networked] public byte SheltersUsed { get; set; }
+        /// <summary>The standing shelter: changes number each build (0 = never built), props packed by <see cref="ShelterRules.PackProps"/>.</summary>
+        [Networked] public byte ShelterSerial { get; set; }
+        [Networked] public int ShelterProps { get; set; }
+        [Networked] public Vector3 ShelterCenter { get; set; }
+        [Networked] public float ShelterYaw { get; set; }
+        [Networked] public int ShelterExpireTick { get; set; }
+        [Networked] public NetworkBool ShelterKnocked { get; set; }
+        [Networked] public int ShoveReadyTick { get; set; }
+        [Networked] public int ShoveImmuneUntilTick { get; set; }
 
         /// <summary>Host-only tally of shrines this player lit this match (reward input, not replicated).</summary>
         public int ObjectivesThisMatch { get; set; }
         /// <summary>Host-only tally of taunts this match (reward input, not replicated).</summary>
         public int TauntsThisMatch { get; set; }
+        /// <summary>Host-only tally of shoves this seeker landed this match (play unlocks).</summary>
+        public int ShovesThisMatch { get; set; }
+        private Shelter _shelter;
+        private int _renderedShelter;
+        private static readonly int[] PickedProps = new int[ShelterRules.MaxProps];
+        private static readonly List<DisguiseProp> ShelterPieces = new List<DisguiseProp>();
         private float _lastChatTime = -100f; // host-only rate limit
         private int _renderedPaint = -1;
 
@@ -63,6 +83,8 @@ namespace Shift.Networking.Fusion
         [Networked] private Vector3 HorizontalVelocity { get; set; }
         [Networked] private float VerticalVelocity { get; set; }
         [Networked] private float TimeSinceGrounded { get; set; }
+        /// <summary>Knock-back from a shove (decays in the motor; rolled back with the rest).</summary>
+        [Networked] private Vector3 PushVelocity { get; set; }
         [Networked] public byte DisguiseId { get; private set; }
         [Networked] private int DisguiseReadyTick { get; set; }
 
@@ -129,13 +151,14 @@ namespace Shift.Networking.Fusion
             {
                 RPC_SetName(LocalProfile.DisplayName);
                 if (Services.TryGet<Shift.Economy.IProgressionService>(out var prog))
-                    RPC_SetCosmetics(prog.Profile.EquippedColor, prog.Profile.EquippedHat);
+                    RPC_SetCosmetics(prog.Profile.EquippedColor, prog.Profile.EquippedHat, prog.Profile.EquippedTrail, prog.Profile.EquippedEmote);
                 LocalSpawned?.Invoke(this);
             }
         }
 
         public override void Despawned(NetworkRunner runner, bool hasState)
         {
+            if (_shelter != null) { _shelter.Collapse(false); _shelter = null; }
             All.Remove(this);
             ListChanged?.Invoke();
         }
@@ -169,6 +192,7 @@ namespace Shift.Networking.Fusion
                 HorizontalVelocity = HorizontalVelocity,
                 VerticalVelocity = VerticalVelocity,
                 TimeSinceGrounded = TimeSinceGrounded,
+                Push = PushVelocity,
             });
             _disguise.SetState(DisguiseId, DisguiseReadyTick);
             _disguise.FeedbackEnabled = Runner.IsForward && Object.HasInputAuthority;
@@ -181,6 +205,7 @@ namespace Shift.Networking.Fusion
             HorizontalVelocity = s.HorizontalVelocity;
             VerticalVelocity = s.VerticalVelocity;
             TimeSinceGrounded = s.TimeSinceGrounded;
+            PushVelocity = s.Push;
             DisguiseId = _disguise.CurrentId;
             DisguiseReadyTick = _disguise.CooldownReadyTick;
             PrevButtons = (ushort)pi.Buttons;
@@ -434,6 +459,14 @@ namespace Shift.Networking.Fusion
             TauntReadyTick = 0;
             PaintReadyTick = 0;
             PaintRgb = 0;
+            ShelterReadyTick = 0;
+            SheltersUsed = 0;
+            ShelterExpireTick = 0;
+            ShelterKnocked = false;
+            ShoveReadyTick = 0;
+            ShoveImmuneUntilTick = 0;
+            ShovesThisMatch = 0;
+            PushVelocity = Vector3.zero;
             DisguiseId = 0;
             DisguiseReadyTick = 0;
             HostTeleport(position, rotation);
@@ -460,12 +493,13 @@ namespace Shift.Networking.Fusion
 
         public override void Render()
         {
-            int look = (ColorId << 8) | HatId;
+            int look = (TrailId << 16) | (ColorId << 8) | HatId;
             if (look != _renderedLook && _cosmetics != null)
             {
-                _cosmetics.Apply(ColorId == 0 ? (byte)(1 + Mathf.Abs(PlayerId) % 2) : ColorId, HatId);
+                _cosmetics.Apply(ColorId == 0 ? (byte)(1 + Mathf.Abs(PlayerId) % 2) : ColorId, HatId, TrailId == 0 ? Shift.Economy.CosmeticCatalog.DefaultTrail : TrailId);
                 _renderedLook = look;
             }
+            SyncShelter();
 
             // End-of-match poses: winners celebrate, losers slump.
             var session = SessionState.Instance;
@@ -531,34 +565,53 @@ namespace Shift.Networking.Fusion
         }
 
         [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-        public void RPC_SetCosmetics(byte color, byte hat)
+        public void RPC_SetCosmetics(byte color, byte hat, byte trail, byte emote)
         {
             // Sanitised on the host: an unknown ID becomes the default instead of breaking other players' view.
             ColorId = Shift.Economy.CosmeticCatalog.Sanitize(color, Shift.Economy.CosmeticSlot.Color);
             HatId = Shift.Economy.CosmeticCatalog.Sanitize(hat, Shift.Economy.CosmeticSlot.Hat);
+            TrailId = Shift.Economy.CosmeticCatalog.Sanitize(trail, Shift.Economy.CosmeticSlot.Trail);
+            EmoteId = Shift.Economy.CosmeticCatalog.Sanitize(emote, Shift.Economy.CosmeticSlot.Emote);
         }
+
+        /// <summary>The equipped emote's line, or null for the classic phrases.</summary>
+        public string EmoteLine => Shift.Economy.CosmeticCatalog.TryGet(EmoteId, out var e) && !string.IsNullOrEmpty(e.Line) ? e.Line : null;
 
         /// <summary>Host: delivers this player's match reward (computed by the host from its own state).</summary>
         public void HostSendReward(string matchId, Shift.Economy.MatchPerformance perf, Shift.Economy.Reward reward)
         {
-            if (Object.HasInputAuthority) ReceiveReward(matchId, perf.Team, perf.Won, perf.Captured, perf.Escaped, perf.Captures, perf.Objectives, reward.Xp, reward.Coins);
-            else RPC_Reward(matchId, perf.Team, perf.Won, perf.Captured, perf.Escaped, perf.Captures, perf.Objectives, reward.Xp, reward.Coins);
+            int extras = PackExtras(perf.Taunts, perf.Shelters, perf.Shoves);
+            if (Object.HasInputAuthority) ReceiveReward(matchId, perf.Team, perf.Won, perf.Captured, perf.Escaped, perf.Captures, perf.Objectives, extras, reward.Xp, reward.Coins);
+            else RPC_Reward(matchId, perf.Team, perf.Won, perf.Captured, perf.Escaped, perf.Captures, perf.Objectives, extras, reward.Xp, reward.Coins);
         }
 
-        [Rpc(RpcSources.StateAuthority, RpcTargets.InputAuthority)]
-        private void RPC_Reward(string matchId, Team team, NetworkBool won, NetworkBool captured, NetworkBool escaped, int captures, int objectives, int xp, int coins) =>
-            ReceiveReward(matchId, team, won, captured, escaped, captures, objectives, xp, coins);
+        /// <summary>Taunts, shelters and shoves for the play-unlock stats, a byte each.</summary>
+        private static int PackExtras(int taunts, int shelters, int shoves) =>
+            Mathf.Clamp(taunts, 0, 255) | (Mathf.Clamp(shelters, 0, 255) << 8) | (Mathf.Clamp(shoves, 0, 255) << 16);
 
-        private void ReceiveReward(string matchId, Team team, bool won, bool captured, bool escaped, int captures, int objectives, int xp, int coins)
+        [Rpc(RpcSources.StateAuthority, RpcTargets.InputAuthority)]
+        private void RPC_Reward(string matchId, Team team, NetworkBool won, NetworkBool captured, NetworkBool escaped, int captures, int objectives, int extras, int xp, int coins) =>
+            ReceiveReward(matchId, team, won, captured, escaped, captures, objectives, extras, xp, coins);
+
+        private void ReceiveReward(string matchId, Team team, bool won, bool captured, bool escaped, int captures, int objectives, int extras, int xp, int coins)
         {
-            var perf = new Shift.Economy.MatchPerformance { Team = team, Won = won, Captured = captured, Escaped = escaped, Captures = captures, Objectives = objectives };
+            var perf = new Shift.Economy.MatchPerformance
+            {
+                Team = team, Won = won, Captured = captured, Escaped = escaped, Captures = captures, Objectives = objectives,
+                Taunts = extras & 0xFF, Shelters = (extras >> 8) & 0xFF, Shoves = (extras >> 16) & 0xFF,
+            };
             var reward = new Shift.Economy.Reward { Xp = xp, Coins = coins };
             LastReward = reward;
             RewardsReceived++;
             int ups = -1;
             try
             {
-                if (Services.TryGet<Shift.Economy.IProgressionService>(out var prog)) ups = prog.ApplyGrant(matchId, perf, reward);
+                if (Services.TryGet<Shift.Economy.IProgressionService>(out var prog))
+                {
+                    ups = prog.ApplyGrant(matchId, perf, reward);
+                    foreach (var id in prog.Profile.LastUnlocked)
+                        if (Shift.Economy.CosmeticCatalog.TryGet(id, out var unlocked)) _root.Say($"Unlocked {unlocked.Name}!");
+                }
             }
             catch (System.Exception e)
             {
@@ -602,7 +655,7 @@ namespace Shift.Networking.Fusion
         private void RPC_TauntShow(byte emote, Vector3 at, int count)
         {
             var content = Resources.Load<NetworkContent>(NetworkContent.ResourcePath);
-            TauntEffect.Play(at, TauntRules.Emote(emote), TauntRules.RevealSeconds, TauntRules.SoundRange, content != null ? content.fxMaterial : null);
+            TauntEffect.Play(at, EmoteLine ?? TauntRules.Emote(emote), TauntRules.RevealSeconds, TauntRules.SoundRange, content != null ? content.fxMaterial : null);
             if (Object.HasInputAuthority)
                 _root.Say(count <= TauntRules.MaxRewardedPerMatch ? $"Taunt! +{Shift.Economy.RewardRules.TauntXp} XP" : "Taunt! (no more points this match)");
             TauntsSeen++;
@@ -622,6 +675,112 @@ namespace Shift.Networking.Fusion
             DisguisePaint.Pack(color, out var r, out var g, out var b);
             PaintRgb = PaintRules.Pack(r, g, b);
             PaintReadyTick = tick + Ticks.FromSeconds(PaintRules.CooldownSeconds, Runner.TickRate);
+        }
+
+        // ---------------- shelters and shoves ----------------
+
+        /// <summary>
+        /// Asks the host for a shelter. The host checks role, phase, charges and cooldown, picks the
+        /// props (same registry order on every peer), checks there's room, and replicates the result;
+        /// every peer then builds the same wall from those props (<see cref="SyncShelter"/>).
+        /// </summary>
+        [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+        public void RPC_RequestShelter()
+        {
+            var session = SessionState.Instance;
+            int tick = Runner.Tick;
+            if (session == null || !ShelterRules.CanBuild(Team, session.Match, IsOut, SheltersUsed) || tick < ShelterReadyTick) return;
+            if (ShelterSerial != 0 && tick < ShelterExpireTick) return; // the last one is still up
+            PropRegistry.Snapshot(out var positions, out var free);
+            int n = ShelterRules.PickProps(transform.position, positions, free, PickedProps);
+            if (n == 0) { SendNotice("Not enough props nearby to build with", transform.position); return; }
+            ShelterPieces.Clear();
+            for (int i = 0; i < n; i++) ShelterPieces.Add(PropRegistry.Get(PickedProps[i]));
+            float yaw = LastInputYaw;
+            if (!Shelter.TryPlace(transform.position, yaw, ShelterPieces, gameObject, out var center)) { SendNotice("No room for a shelter here", transform.position); return; }
+
+            ShelterProps = ShelterRules.PackProps(PickedProps, n);
+            ShelterCenter = center;
+            ShelterYaw = yaw;
+            ShelterExpireTick = tick + Ticks.FromSeconds(ShelterRules.DurationSeconds, Runner.TickRate);
+            ShelterKnocked = false;
+            ShelterSerial = (byte)(ShelterSerial == 255 ? 1 : ShelterSerial + 1);
+            SheltersUsed++;
+            ShelterReadyTick = tick + Ticks.FromSeconds(ShelterRules.CooldownSeconds, Runner.TickRate);
+            session.Suspicion.Report(PlayerId, SuspicionCue.Interacted, tick); // building is loud
+            SyncShelter(); // the host's own copy goes up now, so its capture checks see it this tick
+        }
+
+        /// <summary>Builds or takes down this player's wall to match the networked state (every peer, every frame).</summary>
+        private void SyncShelter()
+        {
+            if (Runner == null) return;
+            bool standing = ShelterSerial != 0 && (int)Runner.Tick < ShelterExpireTick && !IsOut;
+            if (_shelter != null && (!standing || _renderedShelter != ShelterSerial))
+            {
+                _shelter.Collapse(knocked: ShelterKnocked);
+                _shelter = null;
+            }
+            if (!standing || _shelter != null) return;
+            int[] idx = new int[ShelterRules.MaxProps];
+            int n = ShelterRules.UnpackProps(ShelterProps, idx);
+            var props = new List<DisguiseProp>(n);
+            for (int i = 0; i < n; i++) { var p = PropRegistry.Get(idx[i]); if (p != null) props.Add(p); }
+            var content = Resources.Load<NetworkContent>(NetworkContent.ResourcePath);
+            _shelter = Shelter.Build(ShelterCenter, ShelterYaw, props, _disguise != null ? _disguise.Catalog : null, 0f, PlayerId, content != null ? content.fxMaterial : null);
+            _renderedShelter = ShelterSerial;
+        }
+
+        /// <summary>
+        /// Asks the host to shove. The host checks role, phase and cooldown, then knocks back every
+        /// active hider in the cone it can see (not through walls), knocks down shelters there and
+        /// pops decoys. Everyone sees and hears it.
+        /// </summary>
+        [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+        public void RPC_RequestShove()
+        {
+            var session = SessionState.Instance;
+            int tick = Runner.Tick;
+            if (session == null || !ShoveRules.CanShove(Team, session.Match, IsOut) || tick < ShoveReadyTick) return;
+            ShoveReadyTick = tick + Ticks.FromSeconds(ShoveRules.CooldownSeconds, Runner.TickRate);
+            float yaw = LastInputYaw;
+            Vector3 me = transform.position, eye = me + Vector3.up * 1.2f;
+            int landed = 0;
+            int sight = (1 << ShiftLayers.Environment) | 1;
+            foreach (var p in All)
+            {
+                if (p == null || p == this || !p.IsActiveHider || tick < p.ShoveImmuneUntilTick) continue;
+                Vector3 at = p.transform.position;
+                if (!ShoveRules.InCone(me, yaw, at)) continue;
+                if (Physics.Linecast(eye, at + Vector3.up * 0.5f, sight, QueryTriggerInteraction.Ignore)) continue;
+                p.PushVelocity = ShoveRules.Knockback(me, yaw, at);
+                p.ShoveImmuneUntilTick = tick + Ticks.FromSeconds(ShoveRules.ImmunitySeconds, Runner.TickRate);
+                session.Suspicion.Report(p.PlayerId, SuspicionCue.Running, tick);
+                p.SendNotice("Shoved!", at);
+                landed++;
+            }
+            foreach (var p in All)
+            {
+                if (p == null || p.ShelterSerial == 0 || tick >= p.ShelterExpireTick) continue;
+                if (!ShoveRules.InCone(me, yaw, p.ShelterCenter, ShoveRules.Range + ShelterRules.WallWidth * 0.5f)) continue;
+                p.ShelterKnocked = true;
+                p.ShelterExpireTick = tick;
+                p.SyncShelter();
+                landed++;
+            }
+            foreach (var d in DecoyProp.Active.ToArray())
+                if (d != null && ShoveRules.InCone(me, yaw, d.transform.position)) { d.HostPop(); landed++; }
+            if (landed > 0) ShovesThisMatch++;
+            RPC_ShoveShow(me, yaw, landed > 0);
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_ShoveShow(Vector3 at, float yaw, NetworkBool landed)
+        {
+            var content = Resources.Load<NetworkContent>(NetworkContent.ResourcePath);
+            if (_character != null) _character.PlayCapture();
+            ShoveFx.Play(at, yaw, landed, content != null ? content.fxMaterial : null, EmoteLine);
+            if (Object.HasInputAuthority && !landed) _root.Say("Shoved the air");
         }
 
         /// <summary>Quick chat: only a preset ID travels, never text. The host checks it and the rate, then relays it.</summary>

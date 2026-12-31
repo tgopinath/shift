@@ -13,7 +13,7 @@ namespace Shift.Networking
     }
 
     /// <summary>
-    /// Player actions beyond movement that the HUD asks for: taunt, paint-to-blend and quick chat.
+    /// Player actions beyond movement that the HUD asks for: taunt, paint-to-blend, shelters, shoves and quick chat.
     /// Online the Fusion layer sends them to the host, which checks them; offline the solo match does.
     /// </summary>
     public interface IMatchActions
@@ -25,6 +25,17 @@ namespace Shift.Networking
         bool CanPaint { get; }
         float PaintReady01 { get; }
         void Paint();
+
+        /// <summary>Hider: stack nearby props into a wall in front (see ShelterRules). Charges are per match.</summary>
+        bool CanBuildShelter { get; }
+        int ShelterCharges { get; }
+        float ShelterReady01 { get; }
+        void BuildShelter();
+
+        /// <summary>Seeker: push hiders and shelters right in front (see ShoveRules).</summary>
+        bool CanShove { get; }
+        float ShoveReady01 { get; }
+        void Shove();
 
         /// <summary>Sends a preset phrase or sticker (an ID from <see cref="QuickChat"/>; there is no free text).</summary>
         void SendChat(byte messageId);

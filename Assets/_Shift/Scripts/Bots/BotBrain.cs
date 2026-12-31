@@ -51,6 +51,8 @@ namespace Shift.Bots
         private bool _painted, _willEscape, _escaping;
         private float _escapeAt = -1f;
         private SoloActor _chase;
+        private float _nextShelterRoll, _shelterJudgeAt = -1f, _nextShoveRoll;
+        private bool _judgingShelter;
 
         public BotLook Look { get; } = new BotLook();
         public Vector3 Goal => _goal;
@@ -60,6 +62,7 @@ namespace Shift.Bots
         {
             _m = match;
             _m.TauntHeard += OnTaunt;
+            _m.ShelterHeard += OnShelterHeard;
         }
 
         public void Bind(SoloActor actor)
@@ -80,6 +83,9 @@ namespace Shift.Bots
             _willEscape = Roll(0.75f);
             _escapeAt = -1f;
             _stuckCount = 0;
+            _judgingShelter = false;
+            _shelterJudgeAt = -1f;
+            _nextShelterRoll = _nextShoveRoll = 0f;
             _nextThink = Time.time + Range(0.1f, 0.6f);
         }
 
@@ -146,6 +152,7 @@ namespace Shift.Bots
 
         public void Think(int tick)
         {
+            if (_a != null && _a.Team == Team.Hider) JudgeShelter(); // also after being caught: that's a failed shelter
             if (_a == null || _a.IsOut || Time.time < _nextThink) return;
             _nextThink = Time.time + 0.2f + Range(0f, 0.05f);
             var phase = _m.Phase;
@@ -157,6 +164,7 @@ namespace Shift.Bots
         private void ThinkHider(MatchPhase phase, int tick)
         {
             if (phase == MatchPhase.Results || phase == MatchPhase.NotStarted) { Stop(); return; }
+            if ((phase == MatchPhase.Hunting || phase == MatchPhase.Escape) && MaybeBuildShelter(tick)) return;
 
             if (phase == MatchPhase.Escape && _willEscape)
             {
@@ -216,6 +224,47 @@ namespace Shift.Bots
             }
         }
 
+        // ---------------- shelters (hider) ----------------
+
+        /// <summary>
+        /// Builds a wall between this hider and a seeker who can see them and is closing in. A disguised,
+        /// unnoticed hider doesn't (the wall would give it away); an exposed or running one does.
+        /// </summary>
+        private bool MaybeBuildShelter(int tick)
+        {
+            if (Time.time < _nextShelterRoll || _a.SheltersUsed >= ShelterRules.ChargesPerMatch || tick < _a.ShelterReadyTick) return false;
+            _nextShelterRoll = Time.time + 0.6f;
+            var seeker = NearestSeeker(out float d);
+            if (seeker == null || d > 10f || d < 1.6f) return false;
+            Vector3 eye = seeker.Position + Vector3.up * 1.5f;
+            if (!SoloMatch.HasLineOfSight(eye, _a.Position + Vector3.up * 0.6f)) return false;
+            bool exposed = !_a.IsDisguised || _a.IsMoving || _escaping;
+            float chance = exposed ? 0.7f : 0.12f;
+            if (!Roll(UsageLearner.Shelters.Chance(chance))) return false;
+            Vector3 to = seeker.Position - _a.Position;
+            float yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+            // Straight at the seeker if there's room, else a little to either side (still in the way).
+            if (!_m.TryBuildShelter(_a, yaw) && !_m.TryBuildShelter(_a, yaw - 40f) && !_m.TryBuildShelter(_a, yaw + 40f)) return false;
+            _judgingShelter = true;
+            _shelterJudgeAt = Time.time + ShelterRules.DurationSeconds;
+            if (!_escaping && _a.IsDisguised) { ChooseHideSpot(seeker.Position, true); _mode = Mode.Relocate; } // slip away behind it
+            return true;
+        }
+
+        /// <summary>Called when this bot is caught or escapes (it stops thinking): settles a pending shelter.</summary>
+        internal void OnOut() => JudgeShelter();
+
+        /// <summary>A shelter worked if this hider was still free when it came down.</summary>
+        private void JudgeShelter()
+        {
+            if (!_judgingShelter) return;
+            bool knocked = _a.Shelter == null || !_a.Shelter.IsStanding;
+            if (Time.time < _shelterJudgeAt && !knocked && !_a.IsOut) return;
+            bool survived = !_a.IsOut && Time.time >= _shelterJudgeAt - 0.25f;
+            UsageLearner.Shelters.Record(survived);
+            _judgingShelter = false;
+        }
+
         private void HeadForGate()
         {
             var gate = _m.Gate;
@@ -237,6 +286,7 @@ namespace Shift.Bots
             if (phase != MatchPhase.Hunting && phase != MatchPhase.Escape) { Stop(); return; }
 
             if (tick >= _a.AbilityReadyTick && Roll(0.08f)) _m.UseAbility(_a);
+            if (MaybeShove(tick)) return;
 
             Vector3 eye = _a.Position + Vector3.up * 1.5f;
             int memory = Ticks.FromSeconds(SoloMatch.SuspicionMemory, SoloMatch.TickRate);
@@ -318,6 +368,54 @@ namespace Shift.Bots
                 if (p != null) { GoTo(p.transform.position + Ring(1.6f), Roll(0.3f), 0.8f); return; }
             }
             if (RandomNavPoint(out var pt)) GoTo(pt, Roll(0.3f), 0.8f);
+        }
+
+        // ---------------- shoves (seeker) ----------------
+
+        /// <summary>
+        /// Shoves a shelter down when it's in reach (always worth it: it's hiding someone), or a still prop
+        /// that has been acting suspiciously (a hider slides, a real prop doesn't). How keen the bot is
+        /// on the second depends on how often shoves have paid off.
+        /// </summary>
+        private bool MaybeShove(int tick)
+        {
+            if (Time.time < _nextShoveRoll || tick < _a.ShoveReadyTick) return false;
+            _nextShoveRoll = Time.time + 0.4f;
+            foreach (var s in Shelter.Active)
+            {
+                if (s == null || !s.IsStanding) continue;
+                Vector3 to = s.Center - _a.Position;
+                to.y = 0f;
+                if (to.magnitude > ShoveRules.Range + 0.6f) continue;
+                float yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+                bool landed = _m.TryShove(_a, yaw);
+                UsageLearner.Shoves.Record(landed);
+                return true;
+            }
+            int memory = Ticks.FromSeconds(SoloMatch.SuspicionMemory, SoloMatch.TickRate);
+            foreach (var h in _m.Actors)
+            {
+                if (!h.IsActiveHider || !h.IsDisguised || h.IsMoving) continue;
+                Vector3 to = h.Position - _a.Position;
+                to.y = 0f;
+                if (to.magnitude > ShoveRules.Range - 0.3f || to.magnitude < 0.5f) continue;
+                if (!h.SuspiciousWithin(tick, memory * 2)) continue;
+                if (!Roll(UsageLearner.Shoves.Chance(0.35f))) continue;
+                float yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+                bool landed = _m.TryShove(_a, yaw);
+                UsageLearner.Shoves.Record(landed);
+                if (landed) { _chase = h; _mode = Mode.Chase; GoTo(h.Position, true, 0.3f); }
+                return true;
+            }
+            return false;
+        }
+
+        private void OnShelterHeard(Vector3 at)
+        {
+            if (_a == null || _a.Team != Team.Seeker || _a.IsOut) return;
+            if (Flat(at - _a.Position) > 24f) return;
+            AddLead(at);
+            if (_mode != Mode.Chase) Stop();
         }
 
         // ---------------- helpers ----------------

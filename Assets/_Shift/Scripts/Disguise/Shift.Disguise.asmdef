@@ -1,7 +1,7 @@
 {
   "name": "Shift.Disguise",
   "rootNamespace": "Shift.Disguise",
-  "references": ["Shift.Core","Shift.Players","Shift.Movement","Shift.Audio","Shift.SaveSystem"],
+  "references": ["Shift.Core","Shift.Players","Shift.Movement","Shift.Audio","Shift.SaveSystem","Shift.Match"],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

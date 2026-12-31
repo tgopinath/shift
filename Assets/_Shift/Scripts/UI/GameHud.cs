@@ -59,8 +59,9 @@ namespace Shift.UI
         private float _nextLobbyRefresh;
         private LobbyPhase _lastPhase;
         private readonly List<LobbyPlayer> _lobbyPlayers = new List<LobbyPlayer>();
-        private TouchButton _tauntButton, _paintButton;
-        private Image _tauntCooldown, _paintCooldown;
+        private TouchButton _tauntButton, _paintButton, _shelterButton, _shoveButton;
+        private Image _tauntCooldown, _paintCooldown, _shelterCooldown, _shoveCooldown;
+        private Text _shelterLabel;
         private IMatchActions _actions;
         private bool _chatBound;
         private GameObject _chatPanel, _chatButton;
@@ -119,7 +120,7 @@ namespace Shift.UI
                 if (Services.TryGet<IProgressionService>(out var prog))
                 {
                     var c = player.GetComponent<CosmeticApplier>() ?? player.gameObject.AddComponent<CosmeticApplier>();
-                    c.Apply(prog.Profile.EquippedColor, prog.Profile.EquippedHat);
+                    c.Apply(prog.Profile.EquippedColor, prog.Profile.EquippedHat, prog.Profile.EquippedTrail);
                 }
             }
             player.Feedback += ShowToast;
@@ -202,8 +203,15 @@ namespace Shift.UI
             paintLabel.fontSize = 26;
             _tauntButton.gameObject.SetActive(false);
             _paintButton.gameObject.SetActive(false);
+            // Hider: stack props into a shelter (limited charges). Seeker: shove what's in front.
+            _shelterButton = UiFactory.ActionButton("Shelter", safe, br, new Vector2(-540, 520), 130, "BUILD", out _shelterLabel, out _shelterCooldown);
+            _shelterLabel.fontSize = 24;
+            _shoveButton = UiFactory.ActionButton("Shove", safe, br, new Vector2(-660, 400), 140, "SHOVE", out var shoveLabel, out _shoveCooldown);
+            shoveLabel.fontSize = 26;
+            _shelterButton.gameObject.SetActive(false);
+            _shoveButton.gameObject.SetActive(false);
             _jumpGo = _input.jump.gameObject;
-            foreach (var b in new[] { _input.jump, _disguiseButton, _interactButton, _rotateL, _rotateR, _abilityButton, _captureButton, _tauntButton, _paintButton })
+            foreach (var b in new[] { _input.jump, _disguiseButton, _interactButton, _rotateL, _rotateR, _abilityButton, _captureButton, _tauntButton, _paintButton, _shelterButton, _shoveButton })
             {
                 b.gameObject.AddComponent<LayoutDraggable>();
                 if (ControlLayout.TryGet(b.name, out var saved)) ((RectTransform)b.transform).anchoredPosition = saved;
@@ -336,10 +344,14 @@ namespace Shift.UI
             BindMatchServices();
             if (_tauntButton.ConsumePress() && !MenuOpen) _actions?.Taunt();
             if (_paintButton.ConsumePress() && !MenuOpen) _actions?.Paint();
+            if (_shelterButton.ConsumePress() && !MenuOpen) _actions?.BuildShelter();
+            if (_shoveButton.ConsumePress() && !MenuOpen) _actions?.Shove();
             if (kb != null && !MenuOpen && _actions != null)
             {
                 if (kb.tKey.wasPressedThisFrame && _actions.CanTaunt) _actions.Taunt();
                 if (kb.pKey.wasPressedThisFrame && _actions.CanPaint) _actions.Paint();
+                if (kb.bKey.wasPressedThisFrame && _actions.CanBuildShelter) _actions.BuildShelter();
+                if (kb.vKey.wasPressedThisFrame && _actions.CanShove) _actions.Shove();
             }
             UpdateChat();
 
@@ -424,6 +436,7 @@ namespace Shift.UI
             { "RotateLeft", new Vector2(-560, 330) }, { "RotateRight", new Vector2(-400, 350) },
             { "Ability", new Vector2(-640, 170) }, { "Capture", new Vector2(-430, 150) },
             { "Taunt", new Vector2(-700, 420) }, { "Paint", new Vector2(-820, 190) },
+            { "Shelter", new Vector2(-540, 520) }, { "Shove", new Vector2(-660, 400) },
         };
 
         private static Vector2 DefaultPosition(RectTransform c) => Defaults.TryGetValue(c.name, out var p) ? p : c.anchoredPosition;
@@ -572,6 +585,16 @@ namespace Shift.UI
             _paintButton.gameObject.SetActive(paint);
             if (taunt) _tauntCooldown.fillAmount = 1f - _actions.TauntReady01;
             if (paint) _paintCooldown.fillAmount = 1f - _actions.PaintReady01;
+            bool shelter = active && _actions != null && _actions.CanBuildShelter;
+            bool shove = active && _actions != null && _actions.CanShove;
+            _shelterButton.gameObject.SetActive(shelter);
+            _shoveButton.gameObject.SetActive(shove);
+            if (shelter)
+            {
+                _shelterCooldown.fillAmount = 1f - _actions.ShelterReady01;
+                _shelterLabel.text = $"BUILD\n{_actions.ShelterCharges}";
+            }
+            if (shove) _shoveCooldown.fillAmount = 1f - _actions.ShoveReady01;
             bool hider = team == Team.Hider || team == Team.None;
             _disguiseButton.gameObject.SetActive(active ? hider : team == Team.None);
             _captureButton.gameObject.SetActive(active && seeker && phase != MatchPhase.Hiding);

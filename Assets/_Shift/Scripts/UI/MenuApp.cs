@@ -661,6 +661,13 @@ namespace Shift.UI
             return $"{c.Price} coins";
         }
 
+        /// <summary>Opens a cosmetics tab on the Character and Inventory screens.</summary>
+        public void ShowCosmeticSlot(CosmeticSlot slot)
+        {
+            _charSlot = _shopSlot = slot;
+            RefreshAll();
+        }
+
         private void RefreshCharacter()
         {
             var p = _progress?.Profile;

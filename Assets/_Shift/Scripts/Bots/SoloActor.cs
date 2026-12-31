@@ -26,6 +26,12 @@ namespace Shift.Bots
         public int LastSuspiciousTick = int.MinValue / 2;
         public Vector3 LastSuspiciousPosition;
         public byte LastDisguiseId;
+        // Shelters and shoves
+        public int ShelterReadyTick, ShoveReadyTick, ShoveImmuneUntilTick;
+        public int SheltersUsed, Shoves;
+        public Shift.Disguise.Shelter Shelter;
+        /// <summary>Equipped emote line (taunts and landed shoves); null = the classic phrases.</summary>
+        public string EmoteLine;
 
         public bool IsOut => Captured || Escaped;
         public bool IsActiveHider => Team == Team.Hider && !IsOut;

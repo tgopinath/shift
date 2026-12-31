@@ -16,7 +16,8 @@
     "UnityEngine.UI",
     "Fusion.Unity",
     "Shift.Economy",
-    "Shift.Bots"
+    "Shift.Bots",
+    "Shift.Cloud"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],
