@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-30 (v0.9.0 more maps)
+Last updated: 2026-12-31 (v0.10.0 cloud cosmetics, shelters and shoves; branch `cloud-cosmetics-shelters`, not released)
 
 | Phase | State |
 |---|---|
@@ -11,6 +11,30 @@ Last updated: 2026-12-30 (v0.9.0 more maps)
 | 5 — Content | **Done (v0.5.0)**: map events, networked doors/shrines, 6 abilities, audio, animated character; verified by tests; Blender art and baked lighting added later (v0.7.x) |
 | 6 — UI and progression | **Done (v0.6.0)**: all screens, settings, layout editor, rewards/levels/cosmetics; **local profile until PlayFab is connected** |
 | 7 — Optimisation and release | **Done as far as possible without devices or keys (v0.7.0)**: performance, diagnostics, 12-player scale test, store assets, release AAB pipeline; **needs phones, an upload key and Play Console** |
+
+## v0.10.0 — cloud cosmetics, shelters and shoves (not released)
+
+### Skins and cosmetics in the cloud
+- **Account**: the shared Baniantree account the games site uses (Firebase project gopinath-apps, Firestore `bt_players/{uid}`). Every install signs in silently as a **guest** (anonymous auth) on first launch; **Link Google** (Character screen) upgrades the guest on Android through the shared Credential Manager component (`Assets/Plugins/Android/BaniantreeSignIn.androidlib`, master copy android-wrappers/shared/signin). If that Google account already has a profile (another phone, the website), the app signs into it and merges this device's progress in. Returning Google users are signed back in without a tap.
+- **What syncs**: owned cosmetics, the equipped loadout (colour, hat, trail, emote), XP/level, coins and every match stat, as one JSON string in `games.shift.save` (the site's per-game save slot, ≤ 8 KB; ours is ~0.5 KB). SHIFT only ever writes `games.shift` and the `updatedAt` server time; the site's XP, coins, trophies and name are untouched.
+- **Offline-first**: the profile on the phone is always the working copy. Any change marks the save pending and syncs 4 s later; offline, it retries with back-off (15 s → 5 min), on app focus and on the next launch.
+- **Conflicts**: read → merge → write with the document's `updateTime` as a precondition. Merge: counters by **max** (XP, coins earned, matches, wins, catches, survivals, escapes, shrines, taunts, shelters, shoves), owned items by **union**, loadout and name by **newest choice** (ties settled by content, so devices converge). A write that lost a race re-reads and merges again (up to 5 tries). Coins are now *earned − price of owned shop items*, so two devices buying different items both keep them (spending the same coins twice offline is the player's gain; the balance never goes below zero). Max-merging means progress made offline on two devices at the same time keeps the larger side of each counter, not the sum.
+- **REST, no SDK**: `Shift.Cloud` talks to Identity Toolkit and Firestore with UnityWebRequest (Editor, Android and WebGL alike). The gopinath-apps web API key and web client ID are embedded like the web games do (public values; the site serves them to every browser). The Editor never talks to the live project: cloud saves only run in player builds or when an emulator host is set (`SHIFT_FIREBASE_EMULATOR` or tests).
+- **Rules: no change needed.** Writes satisfy the live BANIANTREE ACCOUNT block as is (owner-only, allowed keys, `games` map ≤ 100, `updatedAt == request.time`), verified against the emulators with the BANIANTREE ACCOUNT block from baniantree-games (`firebase/bt.rules`; the live copy was not read). Nothing to deploy to Firebase.
+- **To make Google sign-in work in a release**: register the app's package (`com.baniantreee.shift`) and its signing SHA-1 in the gopinath-apps Firebase project (for Play installs, Play's app-signing key). Guest sync needs nothing.
+- **17 new cosmetics earned by play** (never sold): hats Paper boat, Marigold ring, Station cap, Tiffin stack, Kite topper; trails Chalk dust, Marigold petals, Rangoli sparks, Steam puffs, Confetti; emotes Cycle bell, Train whistle, Cuckoo, Fort, Coming through; colours Indigo dye, Jade. Unlocks: matches, wins, catches, survivals, escapes, shrines, taunts, shelters built, shoves landed. All made from shapes (no images, no people). Trails only draw while you're a visible person (never as a prop); emotes replace the taunt line and show when you land a shove.
+- Character and Inventory have Colour / Hat / Trail / Emote tabs, progress on locked items, and a cloud card (status, Sync now, Link Google / Sign out). Older profiles migrate on load; festival gifts are no longer handed out on load (a v0.6 bug).
+
+### Shelters and shoves
+- **Shelter (hiders)**: BUILD (key B) stacks 2–4 copyable props within 5 m into a 2.2 × 1.95 m wall 1.15 m in front, with a sacking sheet; it blocks sight, the catch and the scanner's line like any wall for **8 s**, then the props go back. **2 charges per match**, 15 s apart, Hunt/Escape only, needs room on level ground (never on another player). Building is loud: scanners pick it up and seeker bots hear it.
+- **Shove (seekers)**: SHOVE (key V) pushes active hiders in a 2.6 m, ±50° cone the seeker can see: 7 m/s knock-back that dies away in 0.5 s (~1.75 m), 2 s immunity, **8 s cooldown**. A shelter in the cone falls at once; a decoy pops. A shoved disguise slides, so it gives itself away.
+- **Fairness bounds** (edit-mode test): shelters cover ≤ 10 % of a 4-minute hunt per hider, no back-to-back walls, a wall not a room; a shove is slower than a missed catch, shorter than the catch reach, and can't fling anyone.
+- **Network**: same pattern as taunt/paint. `RPC_RequestShelter` / `RPC_RequestShove` go to the host, which checks the shared `ShelterRules`/`ShoveRules`, uses its own simulated aim (`LastInputYaw`) and writes networked state: the shelter (serial, props packed as indices into `PropRegistry`, centre, yaw, expiry tick, knocked flag) on the builder's `NetworkPlayer`, and the knock-back as a networked, rolled-back `PushVelocity` fed into `PlayerMotor`. Every peer builds the wall from the same props in `Render` (`SyncShelter`); the host builds its copy immediately so its capture check sees it that tick. Protocol bumped to **`shelter1`** (also carries trail and emote IDs).
+- **Bots**: hider bots build a wall towards a seeker who can see them and is 1.6–8 m away (often when exposed, rarely when disguised and unnoticed), then slip away behind it; seeker bots knock down shelters in reach, follow the noise of one going up, and shove still props that acted suspiciously. A shared `UsageLearner` (moving success rate) scales how keen they are on each move across rounds.
+
+### Not verified
+- Nothing ran on a phone, and Photon Fusion still isn't on this machine: the networked shelter/shove/cosmetics code compiled against the API stub only. Run `Tools/net-test.sh` and `Tools/scale-test.sh` with the real SDK before release.
+- Google sign-in (Credential Manager) built into the APK but was never run; it needs the package/SHA registration above. The live Firebase project was never contacted (all cloud tests use the emulators).
 
 ## v0.9.0 — more maps
 

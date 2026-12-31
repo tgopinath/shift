@@ -1,6 +1,36 @@
 # Testing
 
-Last run: 2026-12-30 (v0.9.0, see below); before that 2026-12-14 (Phase 7), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
+Last run: 2026-12-31 (v0.10.0, see below); before that 2026-12-30 (v0.9.0); before that 2026-12-14 (Phase 7), Unity 6000.6.12f1, Fusion 2.1.4, batch mode on macOS (M1 Pro).
+
+## v0.10.0 — cloud cosmetics, shelters and shoves (2026-12-31)
+
+Batch mode on Unity 6000.6.12f1, again **without the Photon Fusion SDK** (compile-only API stub in the git-ignored `Assets/Photon/`). Cloud tests ran against the Firebase Auth + Firestore **emulators** (`Tools/cloud/emulators.sh`: demo project, bt_players rules from baniantree-games); the live gopinath-apps project was never contacted.
+
+| Suite | Result |
+|---|---|
+| Compile (all assemblies, incl. `Shift.Cloud`, `Shift.Networking.Fusion` and `Shift.Editor` against the stub) | **0 errors** |
+| Edit mode (`Tools/unity.sh test`, emulators running) | **124 / 124 passed** (104 old + 20 new: 10 `CloudSaveTests`, 4 `CloudEmulatorTests`, 6 `ShelterShoveRulesTests`) |
+| Play mode (`-testCategory "!Network"`, emulators running) | **82 / 82 passed** (77 old + 5 new: 4 `ShelterShoveTests`, 1 `CloudScreenshotTests`) |
+| Two-instance and scale tests | **Not run** (need the real Fusion SDK) |
+| `Tools/unity.sh apk` (Android, IL2CPP ARM64) | **Build succeeded**, 0 errors. The sign-in component and its dependencies (`com.baniantree.signin.*`, `androidx.credentials`, `googleid`) are in the dex. Linked against the Fusion stub, so a build check only: deleted, not installed |
+
+New edit-mode tests:
+- **Merge** (`CloudSaveTests`): counters by max, owned by union (sorted), newest loadout and name, ties settled the same on both sides, idempotent / commutative / associative, null sides; coins = earned − spent so purchases on two devices both survive (never below zero); applying a save rebuilds level from total XP, grants play unlocks from merged stats, refuses unowned/unknown items; JSON round trip and size (< 2 KB with everything owned); v0.9 profiles migrate (CoinsEarned, starter trail/emote) and no longer get festival gifts or play unlocks on load; ≥ 12 play-unlocked cosmetics in every slot, not buyable, unlock at their targets (Fort at 10 shelters, Coming through at 10 shoves); MiniJson on Firestore-shaped documents.
+- **REST against the emulators** (`CloudEmulatorTests`, category `Emulator`, skipped when the emulators are down): a guest creates, reads and updates only its own `bt_players` document under the real rules; a second create is refused; a write based on a stale read fails its precondition; another account gets 403 for read and write; tokens refresh; linking Google keeps the guest's uid, and the same Google account from a second guest switches to the first account; **two devices** with different offline progress converge to the same merged profile and the third sync writes nothing; **three devices syncing at once** all succeed (at least one retries) and every purchase survives.
+- **Rules** (`ShelterShoveRulesTests`): who/when/charges, nearest-free prop picking (2–4, radius, taken props skipped), slot layout and 4-index packing, shove cone/reach/knock-back/decay (~1.75 m in ~0.5 s), fairness bounds, and the bots' learner.
+
+New play-mode tests (Night Bazaar, real solo match):
+- **Shelter**: built at a found spot with a seeker 2.6 m away in plain sight → the borrowed props vanish from their places, the seeker's line of sight and the online catch sphere-cast both hit the wall, a grab within reach fails; one shelter at a time; it falls after 8 s and the props are back; second charge works, a third is refused.
+- **Shove**: knocks a hider in front 0.8–2.3 m away from the seeker, marks it suspicious, can't be repeated during the cooldown, and knocks a hider's shelter down at once (props restored).
+- **Bots**: in a 6-player round, a hider bot under pressure builds a shelter and a seeker bot shoves on its own; the learner records outcomes; the round finishes. Typical log: `2–4 shelters, 2–4/2–4 shoves landed; shelter success 0.16–0.40, shove 0.72–0.84` (walls usually get knocked down by the second seeker: they buy seconds, not safety).
+- **HUD**: BUILD shows for a hider in the hunt, SHOVE doesn't.
+- **Cloud screenshots** (`Emulator`): the game signs in as a guest against the emulators, syncs, and the Character/Inventory screens show "Saved to cloud · guest · just now".
+
+Screenshots (`Logs/shots`, checked by eye): `cosmetics_character_cloud.png`, `cosmetics_trails_cloud.png`, `cosmetics_inventory_emotes.png`, `shelter_seeker_view.png`, `shelter_side_view.png`, `shove.png`, `hud_hider_build.png`.
+
+Found and fixed on the way: a long frame (a hitch) let a shove carry a hider further than intended (the push is now integrated exactly: always ≤ v²/2a ≈ 1.75 m); name/loadout ties made two devices rewrite each other forever (now settled by content); a teleport drew a trail across the map; R8 keep rules added for the JNI-only sign-in classes (minify is off today).
+
+Not verified: anything on a phone; Google sign-in end to end (needs the package + signing SHA-1 registered in gopinath-apps); shelters, shoves and trail/emote replication over a real Photon session; the live Firebase project (rules there assumed equal to baniantree-games' copy).
 
 ## v0.9.0 — more maps (2026-12-30)
 

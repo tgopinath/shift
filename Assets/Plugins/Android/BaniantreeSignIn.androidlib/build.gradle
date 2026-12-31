@@ -19,5 +19,6 @@ android {
 
     defaultConfig {
         minSdk getProperty("unity.minSdkVersion") as int
+        consumerProguardFiles "proguard-rules.pro"
     }
 }

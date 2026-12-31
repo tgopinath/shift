@@ -74,7 +74,16 @@ namespace Shift.Movement
             }
             _verticalVelocity = Mathf.Max(_verticalVelocity - settings.gravity * dt, -settings.maxFallSpeed);
 
-            var flags = _cc.Move((_horizontalVelocity + _push + Vector3.up * _verticalVelocity) * dt);
+            // The push is integrated exactly (it slows at a constant rate and stops), so a long frame or a
+            // slow tick can't carry anyone further than a smooth one: the total is always v²/2a.
+            Vector3 pushStep = Vector3.zero;
+            float pushSpeed = _push.magnitude;
+            if (pushSpeed > 1e-4f)
+            {
+                float t = Mathf.Min(dt, pushSpeed / Mathf.Max(0.01f, PushDecay));
+                pushStep = _push / pushSpeed * (pushSpeed * t - 0.5f * PushDecay * t * t);
+            }
+            var flags = _cc.Move((_horizontalVelocity + Vector3.up * _verticalVelocity) * dt + pushStep);
             _push = Vector3.MoveTowards(_push, Vector3.zero, PushDecay * dt);
             if ((flags & CollisionFlags.Above) != 0 && _verticalVelocity > 0f) _verticalVelocity = 0f;
 

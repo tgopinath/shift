@@ -8,7 +8,7 @@ A 3D multiplayer prop-hunt game for Android: hiders disguise themselves as objec
 - Multiplayer: Photon Fusion 2.1, **Host Mode**. One player's device is the authority; the same code runs on a dedicated server later.
 - Target: Android 8.0+ (API 26), ARM64, IL2CPP
 
-Current state: **v0.9.0** (five maps with a map picker, lobby map votes and rotation; see [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md#v090--more-maps)). Before that, **v0.8.0** (feature gaps: solo play against bots, taunts, quick chat, paint-to-blend, Pongal/Diwali festivals; see [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md#v080--feature-gaps)). Before that, **Phase 7 (v0.7.0)**. All seven phases are implemented and tested in the Editor and with up to 12 headless clients over Photon Cloud. What's left needs hardware or accounts: phone testing, an upload key for a signed Play build, and PlayFab/Firebase. See [Docs/RELEASE.md](Docs/RELEASE.md). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+Current state: **v0.10.0** on branch `cloud-cosmetics-shelters` (cloud-saved cosmetics on the Baniantree account, 17 cosmetics earned by play, shelters and shoves; see [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md#v0100--cloud-cosmetics-shelters-and-shoves-not-released)). Before that, **v0.9.0** (five maps with a map picker, lobby map votes and rotation; see [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md#v090--more-maps)). Before that, **v0.8.0** (feature gaps: solo play against bots, taunts, quick chat, paint-to-blend, Pongal/Diwali festivals; see [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md#v080--feature-gaps)). Before that, **Phase 7 (v0.7.0)**. All seven phases are implemented and tested in the Editor and with up to 12 headless clients over Photon Cloud. What's left needs hardware or accounts: phone testing, an upload key for a signed Play build, and PlayFab/Firebase. See [Docs/RELEASE.md](Docs/RELEASE.md). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 ## Controls
 
@@ -25,6 +25,8 @@ Current state: **v0.9.0** (five maps with a map picker, lobby map votes and rota
 | Ability (Echo Scanner / Smoke Bomb) | ability button | G |
 | Taunt (hider, during the hunt: reveals you for 2.5 s, +20 XP) | TAUNT | T |
 | Paint disguise to match the ground (hider, disguised) | PAINT | P |
+| Build a shelter from nearby props (hider, 2 per match) | BUILD | B |
+| Shove hiders and shelters in front (seeker) | SHOVE | V |
 | Quick chat (preset phrases and stickers, no typing) | CHAT (top-right) | — |
 | Menu | II (top-left) | Esc |
 
@@ -74,6 +76,7 @@ Tools/scale-test.sh 12   # host + 11 bot clients play a full match
 Tools/unity.sh storeart  # app icon + feature graphic
 Tools/unity.sh aab       # release App Bundle (set SHIFT_KEYSTORE_* for the upload key)
 Tools/unity.sh mac       # Builds/Mac/SHIFT.app, a second player for local multiplayer tests
+Tools/cloud/emulators.sh # Firebase Auth + Firestore emulators for the cloud-save tests (demo project; never the live one)
 ```
 
 Close the Unity Editor before running these; batch mode can't open a project the Editor already has open.
@@ -101,7 +104,8 @@ Assets/_Shift/
   Scripts/UI           Shift.UI          HUD, touch controls, menus
   Scripts/Audio        Shift.Audio       synthesised placeholder SFX
   Scripts/SaveSystem   Shift.SaveSystem  control settings
-  Scripts/Economy      Shift.Economy     rewards, levels, cosmetics, profile store, progression service
+  Scripts/Economy      Shift.Economy     rewards, levels, cosmetics, profile store, progression service, cloud save merge
+  Scripts/Cloud        Shift.Cloud       Baniantree account: Firebase Auth/Firestore REST, offline-first sync, Google sign-in bridge
   Scripts/Bots         Shift.Bots        solo match (offline host stand-in) and bot AI
   ScriptableObjects/   balance and content config (MatchSettings, disguises, abilities, maps)
   Scenes/              Bootstrap, MainMenu, Lobby, NightBazaar, Results

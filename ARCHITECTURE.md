@@ -237,7 +237,37 @@ flowchart LR
 - **Doorways**: a 1.2 m doorway is narrower than the NavMesh agent's clearance, so each door gets a `NavMeshLink` (`EnsureDoorLink`); bots path through and press USE when the door is shut. The Night Bazaar's storage room got the same link (it was unreachable for bots).
 - **Choosing a map**: the menu's map picker stores `MapCatalog.Selected` (PlayerPrefs). Solo and free roam load that scene; a host starts its session on it; joining clients follow the host's scene.
 - **Votes and rotation** (`MapVote` rules in Core, `IMapVoteService` in Networking, implemented by `FusionNetworkService`): each `NetworkPlayer` has a networked `MapVote` set by `RPC_VoteMap` (lobby only, host-validated, cleared after each match). The host's Start moves the room to the most-voted map first; when a match's results end, the votes, or the rotation in public rooms, pick the next map. Moving (`HostChangeMap`) despawns the players and the `SessionState` and calls `Runner.LoadScene`; `OnSceneLoadDone` respawns everyone in the new map's lobby exactly as when a room opens. Ties go to the tied map that comes next in rotation.
-- **Protocol version**: `FusionNetworkService.ProtocolVersion` ("maps1") is appended to Photon's `AppVersion` (`CustomPhotonAppSettings`), so v0.9 builds and older builds never meet in quick match or by room code. Bump it when networked state or the scene list changes.
+- **Protocol version**: `FusionNetworkService.ProtocolVersion` ("shelter1" since v0.10; "maps1" in v0.9) is appended to Photon's `AppVersion` (`CustomPhotonAppSettings`), so v0.9 builds and older builds never meet in quick match or by room code. Bump it when networked state or the scene list changes.
+
+## Cloud save (v0.10)
+
+```mermaid
+sequenceDiagram
+  participant P as Profile (phone, HMAC file)
+  participant S as CloudSync (Shift.Cloud)
+  participant A as Identity Toolkit
+  participant F as Firestore bt_players/{uid}
+  S->>A: signUp (guest) / refresh / signInWithIdp (Google link)
+  P-->>S: Changed (debounced 4 s) or launch / focus
+  S->>F: GET document (save + updateTime)
+  S->>S: CloudSave.Merge(local, cloud): max counters, union owned, newest loadout
+  S->>P: ApplyCloud(merged) (no new sync triggered)
+  S->>F: commit games.shift (precondition updateTime) if cloud was behind
+  F-->>S: FAILED_PRECONDITION → read, merge, retry
+```
+
+- `CloudSave`/`CloudSaveData` (Shift.Economy) are pure: merge laws are unit-tested. `FirebaseRest` and `CloudSync.MergeWithCloud` are tested against the Auth/Firestore emulators with the bt_players rules from baniantree-games (`Tools/cloud/emulators.sh`).
+- `CloudConfig.Enabled`: player builds, or the Editor only with an emulator host. Sessions are stored per project in PlayerPrefs, so emulator and live sessions never mix.
+
+## Shelters and shoves (v0.10)
+
+| Networked on `NetworkPlayer` | Written by |
+|---|---|
+| `SheltersUsed`, `ShelterReadyTick`, `ShelterSerial`, `ShelterProps` (4 prop indices), `ShelterCenter`, `ShelterYaw`, `ShelterExpireTick`, `ShelterKnocked` | host, from `RPC_RequestShelter` / a shove |
+| `ShoveReadyTick`, `ShoveImmuneUntilTick`, `PushVelocity` (motor state, rolled back) | host, from `RPC_RequestShove` |
+| `TrailId`, `EmoteId` | host, from `RPC_SetCosmetics` (sanitised) |
+
+- Rules (`ShelterRules`, `ShoveRules` in Shift.Match) are shared by the host, `SoloMatch`, bots and the HUD. `PropRegistry` orders the scene's `DisguiseProp`s by hierarchy path, so prop indices mean the same thing on every peer. `Shelter` (Shift.Disguise) is presentation plus one Environment-layer box collider; it hides the borrowed props and restores them when it falls.
 
 ## Shared vs Host mode
 Host Mode was chosen (2026-12-14) because Photon documents Shared → Server as a near-rewrite, and Shared Mode gives every client authority over its own player, which breaks hidden-identity and anti-cheat goals. Host Mode code runs unchanged as `GameMode.Server` on a dedicated server. In the MVP, if the host disconnects the match ends and players return to the menu.
