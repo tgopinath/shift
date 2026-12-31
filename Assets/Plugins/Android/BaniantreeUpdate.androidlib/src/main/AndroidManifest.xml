@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Automatic updates (shared component, see AutoUpdate.java). Starts by itself. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="com.baniantree.update.AutoUpdate"
+            android:authorities="${applicationId}.autoupdate"
+            android:exported="false" />
+    </application>
+</manifest>

@@ -1,0 +1,20 @@
+apply plugin: 'com.android.library'
+
+dependencies {
+    implementation "com.google.android.play:app-update:2.1.0"
+}
+
+android {
+    namespace "com.baniantree.update"
+    compileSdk getProperty("unity.compileSdkVersion") as int
+    buildToolsVersion getProperty("unity.buildToolsVersion")
+
+    compileOptions {
+        sourceCompatibility JavaVersion.valueOf(getProperty("unity.javaCompatibilityVersion"))
+        targetCompatibility JavaVersion.valueOf(getProperty("unity.javaCompatibilityVersion"))
+    }
+
+    defaultConfig {
+        minSdk getProperty("unity.minSdkVersion") as int
+    }
+}
