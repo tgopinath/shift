@@ -226,6 +226,7 @@ namespace Shift.UI
             var bg = UiFactory.Image(rt, new Color(1f, 1f, 1f, 0.1f), UiSprites.Rounded);
             var text = UiFactory.Label(rt, "", 44, UiTheme.Text);
             text.supportRichText = false;
+            ((Baniantree.LangText)text).Fixed = "en"; // what the player types stays as typed
             var ph = UiFactory.Label(rt, placeholderText, 38, new Color(1f, 1f, 1f, 0.35f), TextAnchor.MiddleCenter, FontStyle.Normal);
             var f = rt.gameObject.AddComponent<InputField>();
             f.targetGraphic = bg;
@@ -879,7 +880,11 @@ namespace Shift.UI
             }, UiTheme.Orange);
             Toggle(right, "Festival", new Vector2(0, -170), () => "Festival decorations: " + (SeasonalTheme.Enabled ? "On" : "Off"),
                 () => SeasonalTheme.Enabled = !SeasonalTheme.Enabled);
-            Body(right, "Version", $"SHIFT v{Application.version}   ·   {Application.platform}", new Vector2(0, -270), new Vector2(680, 50), 26, TextAnchor.MiddleCenter, UiTheme.TextDim);
+            Button lang = null;
+            void ShowLang() => Baniantree.LangPicker.ShowName(lang.GetComponentInChildren<Text>());
+            lang = UiFactory.MenuButton("Language", right, new Vector2(0, -270), new Vector2(560, 90), "", () => Baniantree.LangPicker.Open(right, UiTheme.Amber, null, ShowLang), UiTheme.Purple);
+            ShowLang();
+            Body(right, "Version", $"SHIFT v{Application.version}   ·   {Application.platform}", new Vector2(0, -332), new Vector2(680, 40), 24, TextAnchor.MiddleCenter, UiTheme.TextDim);
         }
 
         private void Toggle(Transform parent, string name, Vector2 pos, Func<string> label, Action flip)

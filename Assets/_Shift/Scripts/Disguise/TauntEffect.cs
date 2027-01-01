@@ -47,15 +47,16 @@ namespace Shift.Disguise
                 go.transform.SetParent(parent, false);
                 go.transform.localPosition = offset;
                 var tm = go.AddComponent<TextMesh>();
-                tm.font = Font;
-                tm.text = text;
+                var font = Baniantree.Lang.CurrentFont ?? Font;
+                tm.font = font;
+                tm.text = Baniantree.Lang.T(text);
                 tm.fontSize = 64;
                 tm.characterSize = 0.045f;
                 tm.anchor = TextAnchor.MiddleCenter;
                 tm.alignment = TextAlignment.Center;
                 tm.fontStyle = FontStyle.Bold;
                 tm.color = color;
-                go.GetComponent<MeshRenderer>().sharedMaterial = Font.material;
+                go.GetComponent<MeshRenderer>().sharedMaterial = font.material;
             }
 
             private void Burst(Material mat)

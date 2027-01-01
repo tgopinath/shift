@@ -14,7 +14,8 @@
     "UnityEngine.UI",
     "Shift.Economy",
     "Shift.Abilities",
-    "Shift.Cloud"
+    "Shift.Cloud",
+    "Baniantree.Lang"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

@@ -41,7 +41,7 @@ namespace Shift.UI
         public static Text Label(Transform parent, string text, int size, Color color, TextAnchor align = TextAnchor.MiddleCenter, FontStyle style = FontStyle.Bold)
         {
             var rt = Stretch("Label", parent);
-            var t = rt.gameObject.AddComponent<Text>();
+            var t = rt.gameObject.AddComponent<Baniantree.LangText>();
             t.font = UiTheme.Font;
             t.text = text;
             t.fontSize = size;
